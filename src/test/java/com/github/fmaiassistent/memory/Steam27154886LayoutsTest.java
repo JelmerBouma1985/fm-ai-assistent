@@ -1,14 +1,83 @@
 package com.github.fmaiassistent.memory;
 
 import com.github.fmaiassistent.linux.FmOffsets;
+import com.github.fmaiassistent.exporter.PlayerSnapshotValidator;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class Steam27154886LayoutsTest {
     private static final String PROFILE = NativeModuleProfile.STEAM_27154886_SHA256;
+
+    @Test
+    void scoutingMatchesCapturedNativeCallsAndSelectsTheExactBuild() throws Exception {
+        var current = ScoutingReportLayout.forModule(PROFILE);
+        assertThat(current).isEqualTo(ScoutingReportLayout.current());
+        var original = ScoutingReportLayout.forModule(NativeModuleProfile.FM27_SHA256);
+        assertThat(original).isEqualTo(ScoutingReportLayout.original());
+        assertThatThrownBy(() -> ScoutingReportLayout.forModule(NativeModuleProfile.STEAM_26797085_SHA256))
+                .isInstanceOf(java.io.IOException.class).hasMessageContaining("not supported");
+
+        try (var input = getClass().getResourceAsStream("/fm27/scouting-27154886-anchors.json")) {
+            assertThat(input).isNotNull();
+            byte[] bytes = input.readNBytes(16_385);
+            assertThat(bytes.length).isLessThanOrEqualTo(16_384);
+            var fixture = JsonMapper.builder().build().readTree(bytes);
+            assertThat(fixture.path("moduleSha256").asString()).isEqualTo(PROFILE);
+            assertThat(fixture.path("mapping").size()).isEqualTo(16);
+            for (var entry : fixture.path("mapping").properties()) {
+                var accessor = ScoutingReportLayout.class.getMethod(entry.getKey());
+                assertThat(((Number) accessor.invoke(current)).longValue())
+                        .isEqualTo(Long.decode(entry.getValue().path("current").asString()));
+                assertThat(((Number) accessor.invoke(original)).longValue())
+                        .isEqualTo(Long.decode(entry.getValue().path("old").asString()));
+            }
+            assertThat(fixture.path("nativeCalls").size()).isEqualTo(17);
+            for (var call : fixture.path("nativeCalls")) {
+                long owner = ((Number) ScoutingReportLayout.class.getMethod(call.path("owner").asString())
+                        .invoke(current)).longValue();
+                long target = ((Number) ScoutingReportLayout.class.getMethod(call.path("field").asString())
+                        .invoke(current)).longValue();
+                long address = Long.decode(call.path("rva").asString());
+                byte[] instruction = HexFormat.of().parseHex(call.path("bytes").asString());
+                assertThat(address).isEqualTo(owner + Long.decode(call.path("offset").asString()));
+                assertThat(instruction[0]).isEqualTo((byte) 0xE8);
+                assertThat(instruction.length).isEqualTo(5);
+                int displacement = ByteBuffer.wrap(instruction).order(ByteOrder.LITTLE_ENDIAN).getInt(1);
+                assertThat(address + instruction.length + displacement).isEqualTo(target);
+            }
+        }
+    }
+
+    @Test
+    void scoutingRejectsDriftInEveryMemberForBothVerifiedBuilds() throws Exception {
+        var components = ScoutingReportLayout.class.getRecordComponents();
+        var constructor = ScoutingReportLayout.class.getConstructor(
+                Arrays.stream(components).map(java.lang.reflect.RecordComponent::getType).toArray(Class<?>[]::new));
+        for (var layout : List.of(ScoutingReportLayout.current(), ScoutingReportLayout.original())) {
+            PlayerSnapshotValidator.validateScoutingReportLayout(layout);
+            for (int changed = 0; changed < components.length; changed++) {
+                Object[] values = new Object[components.length];
+                for (int index = 0; index < components.length; index++) {
+                    Number value = (Number) components[index].getAccessor().invoke(layout);
+                    int delta = index == changed ? 1 : 0;
+                    if (components[index].getType() == long.class) values[index] = value.longValue() + delta;
+                    else values[index] = value.intValue() + delta;
+                }
+                var shifted = constructor.newInstance(values);
+                assertThatThrownBy(() -> PlayerSnapshotValidator.validateScoutingReportLayout(shifted))
+                        .isInstanceOf(java.io.IOException.class).hasMessageContaining("anchor failed");
+            }
+        }
+    }
 
     @Test
     void mapsTheIndependentlyCapturedImageAndNativeRoots() throws Exception {

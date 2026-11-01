@@ -21,6 +21,7 @@ import com.github.fmaiassistent.snapshot.RefreshCoordinator;
 import com.github.fmaiassistent.domain.enums.MoneyCurrency;
 import com.github.fmaiassistent.domain.enums.DesktopMemoryPreset;
 import com.github.fmaiassistent.desktop.DesktopMemorySettings;
+import com.github.fmaiassistent.domain.enums.ScoutingMode;
 import com.github.fmaiassistent.repository.*;
 import com.github.fmaiassistent.player.AttributeDefinitions;
 import com.github.fmaiassistent.player.FieldDef;
@@ -123,6 +124,8 @@ public class MainView extends VerticalLayout {
     private final AppSettingsService settings;
     private final ManagedClubContextService managedClubContexts;
     private final DesktopMemorySettings memorySettings;
+    private final ScoutSettingsService scoutSettings;
+    private final ScoutReportService scouting;
     private final SnapshotStatusService snapshots;
     private final ContractRepository contracts;
     private final ShortlistFileService shortlistFiles;
@@ -144,6 +147,13 @@ public class MainView extends VerticalLayout {
     private final Button clearShortlistButton = new Button("Clear shortlist");
     private List<Long> shortlistPlayerIds;
     private String shortlistName;
+    private final Button scoutAllButton = new Button("Scout all players in view", VaadinIcon.SEARCH.create());
+    private final Dialog scoutingDialog = new Dialog();
+    private final ProgressBar scoutingProgress = new ProgressBar();
+    private final Span scoutingPhase = new Span();
+    private final Button cancelScoutingButton = new Button("Cancel");
+    private boolean scoutingCancellationRequested;
+    private CompletableFuture<ScoutReportService.Result> scoutingTask;
     private final Span status = new Span();
     private Instant lastFreshnessPoll;
     private Boolean lastStale;
@@ -188,6 +198,8 @@ public class MainView extends VerticalLayout {
             FixtureRepository fixtures,
             AppSettingsService settings,
             DesktopMemorySettings memorySettings,
+            ScoutSettingsService scoutSettings,
+            ScoutReportService scouting,
             SnapshotStatusService snapshots,
             CodexConversationService codexConversations,
             AntigravityConversationService antigravityConversations,
@@ -209,6 +221,8 @@ public class MainView extends VerticalLayout {
         this.settings = settings;
         this.managedClubContexts = managedClubContexts;
         this.memorySettings = memorySettings;
+        this.scoutSettings = scoutSettings;
+        this.scouting = scouting;
         this.snapshots = snapshots;
         this.contracts = contracts;
         this.shortlistFiles = shortlistFiles;
@@ -251,6 +265,7 @@ public class MainView extends VerticalLayout {
         });
         configureGrid(recruitmentGrid);
         configureLoadingDialog();
+        configureScoutingDialog();
         playersGrid.addItemClickListener(event -> openPlayerDetailsDialog(event.getItem()));
         staffGrid.addItemClickListener(event -> openStaffDetailsDialog(event.getItem()));
         fixturesGrid.addItemClickListener(event -> openOpponentDetailsDialog(event.getItem()));
@@ -365,8 +380,11 @@ public class MainView extends VerticalLayout {
             updateStatus(null);
             showPlayers();
         });
+        scoutAllButton.setTooltipText("Create scout reports for all players matching the current filters, across all pages");
+        scoutAllButton.setEnabled(scouting.isSupported() && !scouting.isRunning());
+        scoutAllButton.addClickListener(event -> confirmBulkScouting());
         HorizontalLayout actions = new HorizontalLayout(uploadShortlistButton, createShortlistButton,
-                clearShortlistButton, filterButton);
+                clearShortlistButton, scoutAllButton, filterButton);
         actions.setAlignItems(Alignment.CENTER);
         actions.getStyle().set("flex-wrap", "wrap").set("justify-content", "flex-end");
         Div header = new Div(heading, actions);
@@ -423,6 +441,7 @@ public class MainView extends VerticalLayout {
             uploadShortlistButton.setVisible(event.getSelectedTab() == playersTab);
             createShortlistButton.setVisible(event.getSelectedTab() == playersTab);
             clearShortlistButton.setVisible(event.getSelectedTab() == playersTab && shortlistPlayerIds != null);
+            scoutAllButton.setVisible(event.getSelectedTab() == playersTab);
             filterButton.setVisible(event.getSelectedTab() == playersTab
                     || event.getSelectedTab() == staffTab
                     || event.getSelectedTab() == clubsTab
@@ -507,6 +526,129 @@ public class MainView extends VerticalLayout {
                     loadButton.setIcon(VaadinIcon.DATABASE.create());
                     loadButton.removeClassName("is-loading");
                 }));
+    }
+
+    private void configureScoutingDialog() {
+        scoutingDialog.setHeaderTitle("Creating scout reports");
+        scoutingDialog.setCloseOnEsc(false);
+        scoutingDialog.setCloseOnOutsideClick(false);
+        scoutingDialog.setWidth("440px");
+        scoutingDialog.setMaxWidth("calc(100vw - 32px)");
+        scoutingPhase.getElement().setAttribute("aria-live", "polite");
+        scoutingProgress.setIndeterminate(true);
+        scoutingDialog.add(new VerticalLayout(scoutingPhase, scoutingProgress));
+        cancelScoutingButton.addClickListener(event -> {
+            if (scoutingTask != null && scouting.cancel(scoutingTask)) {
+                scoutingCancellationRequested = true;
+                cancelScoutingButton.setText("Cancelling...");
+                cancelScoutingButton.setEnabled(false);
+            }
+            updateScoutingProgress();
+        });
+        scoutingDialog.getFooter().add(cancelScoutingButton);
+    }
+
+    private void confirmBulkScouting() {
+        PlayerFilterCriteria capturedFilter = playerFilter;
+        if (shortlistPlayerIds != null) {
+            var provider = playersGrid.getDataProvider();
+            int count = provider.size(new Query<>());
+            List<Long> targets = count == 0 ? List.of() : provider.fetch(new Query<>(
+                    0, count, playersGrid.getDataCommunicator().getBackEndSorting(), null, null))
+                    .map(PlayerEntity::getUniqueId).toList();
+            confirmBulkScouting(targets.size(), () -> scouting.scoutPlayers(targets));
+            return;
+        }
+        long count = players.countPlayers(capturedFilter);
+        confirmBulkScouting(count, () -> scouting.scoutFiltered(capturedFilter));
+    }
+
+    private void confirmBulkScouting(long count,
+            java.util.function.Supplier<CompletableFuture<ScoutReportService.Result>> action) {
+        if (count <= 100 || !scoutSettings.warnForLargeBatch()) {
+            startScouting(action);
+            return;
+        }
+        Dialog confirmation = new Dialog();
+        confirmation.setHeaderTitle("Scout " + count + " players?");
+        confirmation.setWidth("440px");
+        confirmation.setMaxWidth("calc(100vw - 32px)");
+        Checkbox suppressWarning = new Checkbox("Don't show again");
+        confirmation.add(new VerticalLayout(
+                new Span("Creating scout reports for " + count + " players can take a long time. You can cancel scouting after the current report finishes. FM keeps up to 100 entries in the scouting centre; completed reports remain available on player profiles."),
+                suppressWarning));
+        Button proceed = new Button("Continue", event -> {
+            if (suppressWarning.getValue()) {
+                scoutSettings.saveWarnForLargeBatch(false);
+            }
+            confirmation.close();
+            startScouting(action);
+        });
+        proceed.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        confirmation.getFooter().add(new Button("Cancel", event -> confirmation.close()), proceed);
+        confirmation.open();
+    }
+
+    private void startScouting(java.util.function.Supplier<CompletableFuture<ScoutReportService.Result>> action) {
+        if (scoutingTask != null || scouting.isRunning()) {
+            Notification.show("Scouting is already running", 3000, Notification.Position.TOP_CENTER);
+            return;
+        }
+        try {
+            scoutingTask = Objects.requireNonNull(action.get());
+            scoutingCancellationRequested = false;
+            cancelScoutingButton.setText("Cancel");
+            cancelScoutingButton.setEnabled(true);
+            scoutAllButton.setEnabled(false);
+            scoutAllButton.setText("Scouting...");
+            scoutAllButton.addClassName("is-loading");
+            loadButton.setEnabled(false);
+            scoutingProgress.setIndeterminate(true);
+            scoutingPhase.setText("Preparing scout reports...");
+            scoutingDialog.open();
+            getUI().ifPresent(ui -> ui.setPollInterval(LOADING_POLL_INTERVAL_MS));
+            updateScoutingProgress();
+        } catch (RuntimeException exception) {
+            scoutingTask = null;
+            Notification.show("Scouting failed: " + exception.getMessage(), 8000, Notification.Position.TOP_CENTER);
+        }
+    }
+
+    private void updateScoutingProgress() {
+        if (scoutingTask == null) {
+            scoutAllButton.setEnabled(scouting.isSupported() && !scouting.isRunning());
+            return;
+        }
+        ScoutReportService.Progress progress = scouting.progress();
+        if (progress != null) {
+            scoutingPhase.setText(scoutingCancellationRequested
+                    ? "Finishing the current report before stopping..." : progress.message());
+            scoutingProgress.setIndeterminate(progress.total() <= 0);
+            if (progress.total() > 0) {
+                scoutingProgress.setValue(Math.clamp((double) progress.completed() / progress.total(), 0, 1));
+            }
+        }
+        if (!scoutingTask.isDone()) {
+            return;
+        }
+        try {
+            ScoutReportService.Result result = scoutingTask.join();
+            Notification.show((result.cancelled() ? "Scouting cancelled: " : "Scout reports: ")
+                    + result.created() + " created, " + result.updated()
+                    + " updated, " + result.skipped() + " skipped", 6000, Notification.Position.TOP_CENTER);
+        } catch (CompletionException exception) {
+            Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+            Notification.show("Scouting failed: " + cause.getMessage(), 8000, Notification.Position.TOP_CENTER);
+        } finally {
+            scoutingTask = null;
+            scoutingDialog.close();
+            scoutAllButton.setText("Scout all players in view");
+            scoutAllButton.removeClassName("is-loading");
+            scoutAllButton.setEnabled(scouting.isSupported() && !scouting.isRunning());
+            loadButton.setEnabled(true);
+            getUI().ifPresent(ui -> ui.setPollInterval(loadingDialog.isOpened()
+                    ? LOADING_POLL_INTERVAL_MS : 1000));
+        }
     }
 
     private void refreshFreshnessBadge(boolean manual) {
@@ -639,6 +781,10 @@ public class MainView extends VerticalLayout {
 
     private void onPoll(PollEvent event) {
         updatesDialog.refresh();
+        updateScoutingProgress();
+        if (scoutingTask != null) {
+            return;
+        }
         if (loadingDialog.isOpened()) {
             updateLoadingPhase();
             return;
@@ -1490,7 +1636,11 @@ public class MainView extends VerticalLayout {
                         new DetailField("Age", player.getAge()),
                         new DetailField("Current ability", player.getCa()),
                         new DetailField("Potential ability", player.getPa()))), detailTabs, detailContent);
-        dialog.getFooter().add(close);
+        Button scoutPlayer = new Button("Scout this player", VaadinIcon.SEARCH.create());
+        scoutPlayer.setEnabled(player.getUniqueId() != null && player.getUniqueId() > 0
+                && scouting.isSupported() && !scouting.isRunning());
+        scoutPlayer.addClickListener(event -> startScouting(() -> scouting.scoutPlayer(player.getUniqueId())));
+        dialog.getFooter().add(scoutPlayer, close);
         dialog.open();
     }
 
@@ -1715,6 +1865,16 @@ public class MainView extends VerticalLayout {
         DesktopMemoryPreset initialPreset = savedPreset;
         Span currentMemory = new Span(String.format(Locale.ROOT, "Current app limit: %.1f GB",
                 Runtime.getRuntime().maxMemory() / (1024.0 * 1024 * 1024)));
+        Select<ScoutingMode> scoutingSelect = new Select<>();
+        scoutingSelect.setLabel("Scout reports");
+        scoutingSelect.setItems(ScoutingMode.values());
+        scoutingSelect.setItemLabelGenerator(ScoutingMode::label);
+        scoutingSelect.setValue(scoutSettings.mode());
+        scoutingSelect.setWidthFull();
+        Span scoutingHelp = new Span("Reports use your club's best scout. In 20/20 mode, judging ability and potential are temporarily raised for each report and restored immediately afterwards. This choice is saved in the database.");
+        scoutingHelp.getStyle().set("font-size", "var(--lumo-font-size-s)");
+        Checkbox warnForLargeBatch = new Checkbox("Warn before scouting more than 100 players");
+        warnForLargeBatch.setValue(scoutSettings.warnForLargeBatch());
 
         Span file = new Span("Stored in " + settings.settingsPath());
         file.getStyle()
@@ -1722,7 +1882,8 @@ public class MainView extends VerticalLayout {
                 .set("color", "var(--lumo-secondary-text-color)")
                 .set("overflow-wrap", "anywhere");
 
-        VerticalLayout layout = new VerticalLayout(currencySelect, memorySelect, currentMemory, error, file);
+        VerticalLayout layout = new VerticalLayout(currencySelect, memorySelect, currentMemory, error, file,
+                scoutingSelect, scoutingHelp, warnForLargeBatch);
         layout.setPadding(false);
         layout.setSpacing(true);
         layout.addClassName("settings-content");
@@ -1735,6 +1896,8 @@ public class MainView extends VerticalLayout {
             try {
                 if (memoryChanged) memorySettings.save(memorySelect.getValue());
                 settings.saveCurrency(chosenCurrency);
+                scoutSettings.saveMode(scoutingSelect.getValue());
+                scoutSettings.saveWarnForLargeBatch(warnForLargeBatch.getValue());
             } catch (IOException | IllegalStateException exception) {
                 error.setText("Could not save settings. Check that the app folder is writable and try again.");
                 error.setVisible(true);

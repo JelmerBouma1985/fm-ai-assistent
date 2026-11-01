@@ -1,0 +1,239 @@
+{
+  "moduleSha256": "c986c4696bd672d0e78491d51fd5fb141268cfabc5fc13256879e54a1b2d95d4",
+  "steamBuild": 27154886,
+  "mapping": {
+    "factoryRva": {
+      "old": "0x2675f00",
+      "current": "0x27e3f20"
+    },
+    "registerRva": {
+      "old": "0xf2ef90",
+      "current": "0xfb1250"
+    },
+    "lookupRva": {
+      "old": "0xf1e130",
+      "current": "0xf9ffe0"
+    },
+    "extraDestructorRva": {
+      "old": "0x1a22d10",
+      "current": "0x1afed20"
+    },
+    "extraFreeRva": {
+      "old": "0xf54940",
+      "current": "0xfd74c0"
+    },
+    "tagFreeRva": {
+      "old": "0x55b790",
+      "current": "0x594300"
+    },
+    "recruitmentEntryAllocateRva": {
+      "old": "0x1570c0",
+      "current": "0x154760"
+    },
+    "recruitmentEntryInitRva": {
+      "old": "0x2d13fe0",
+      "current": "0x2efddc0"
+    },
+    "recruitmentEntryDeleteRva": {
+      "old": "0xeceab0",
+      "current": "0xf50470"
+    },
+    "recruitmentEntryAddRva": {
+      "old": "0x26cb630",
+      "current": "0x283b8b0"
+    },
+    "recruitmentEntryVtableRva": {
+      "old": "0x4cbe7d8",
+      "current": "0x4e79d88"
+    },
+    "recruitmentEntryPoolRva": {
+      "old": "0x5709d90",
+      "current": "0x58e0978"
+    },
+    "recruitmentEntryPoolGuardRva": {
+      "old": "0x5709dd0",
+      "current": "0x58e09b8"
+    },
+    "managerRva": {
+      "old": "0x56f32c8",
+      "current": "0x58c9e40"
+    },
+    "clockRva": {
+      "old": "0x56ad378",
+      "current": "0x5883560"
+    },
+    "peopleRva": {
+      "old": "0x5703738",
+      "current": "0x58d8630"
+    }
+  },
+  "nativeCalls": [
+    {
+      "field": "recruitmentEntryAllocateRva",
+      "owner": "factoryRva",
+      "offset": "0xc3",
+      "rva": "0x27e3fe3",
+      "bytes": "e8780797fd",
+      "target": "0x154760"
+    },
+    {
+      "field": "lookupRva",
+      "owner": "factoryRva",
+      "offset": "0x188",
+      "rva": "0x27e40a8",
+      "bytes": "e833bf7bfe",
+      "target": "0xf9ffe0"
+    },
+    {
+      "field": "extraDestructorRva",
+      "owner": "factoryRva",
+      "offset": "0x418",
+      "rva": "0x27e4338",
+      "bytes": "e8e3a931ff",
+      "target": "0x1afed20"
+    },
+    {
+      "field": "extraFreeRva",
+      "owner": "factoryRva",
+      "offset": "0x420",
+      "rva": "0x27e4340",
+      "bytes": "e87b317ffe",
+      "target": "0xfd74c0"
+    },
+    {
+      "field": "tagFreeRva",
+      "owner": "factoryRva",
+      "offset": "0x428",
+      "rva": "0x27e4348",
+      "bytes": "e8b3ffdafd",
+      "target": "0x594300"
+    },
+    {
+      "field": "extraDestructorRva",
+      "owner": "registerRva",
+      "offset": "0x3e",
+      "rva": "0xfb128e",
+      "bytes": "e88ddab400",
+      "target": "0x1afed20"
+    },
+    {
+      "field": "extraFreeRva",
+      "owner": "registerRva",
+      "offset": "0x46",
+      "rva": "0xfb1296",
+      "bytes": "e825620200",
+      "target": "0xfd74c0"
+    },
+    {
+      "field": "extraDestructorRva",
+      "owner": "registerRva",
+      "offset": "0x1d2",
+      "rva": "0xfb1422",
+      "bytes": "e8f9d8b400",
+      "target": "0x1afed20"
+    },
+    {
+      "field": "extraFreeRva",
+      "owner": "registerRva",
+      "offset": "0x1da",
+      "rva": "0xfb142a",
+      "bytes": "e891600200",
+      "target": "0xfd74c0"
+    },
+    {
+      "field": "tagFreeRva",
+      "owner": "registerRva",
+      "offset": "0x1e2",
+      "rva": "0xfb1432",
+      "bytes": "e8c92e5eff",
+      "target": "0x594300"
+    },
+    {
+      "field": "tagFreeRva",
+      "owner": "registerRva",
+      "offset": "0x1f3",
+      "rva": "0xfb1443",
+      "bytes": "e8b82e5eff",
+      "target": "0x594300"
+    },
+    {
+      "field": "extraDestructorRva",
+      "owner": "registerRva",
+      "offset": "0x227",
+      "rva": "0xfb1477",
+      "bytes": "e8a4d8b400",
+      "target": "0x1afed20"
+    },
+    {
+      "field": "extraFreeRva",
+      "owner": "registerRva",
+      "offset": "0x22f",
+      "rva": "0xfb147f",
+      "bytes": "e83c600200",
+      "target": "0xfd74c0"
+    },
+    {
+      "field": "extraDestructorRva",
+      "owner": "registerRva",
+      "offset": "0x263",
+      "rva": "0xfb14b3",
+      "bytes": "e868d8b400",
+      "target": "0x1afed20"
+    },
+    {
+      "field": "extraFreeRva",
+      "owner": "registerRva",
+      "offset": "0x26b",
+      "rva": "0xfb14bb",
+      "bytes": "e800600200",
+      "target": "0xfd74c0"
+    },
+    {
+      "field": "tagFreeRva",
+      "owner": "registerRva",
+      "offset": "0x273",
+      "rva": "0xfb14c3",
+      "bytes": "e8382e5eff",
+      "target": "0x594300"
+    },
+    {
+      "field": "recruitmentEntryAllocateRva",
+      "owner": "recruitmentEntryInitRva",
+      "offset": "0x815",
+      "rva": "0x2efe5d5",
+      "bytes": "e8866125fd",
+      "target": "0x154760"
+    }
+  ],
+  "liveProof": {
+    "moduleSha256": "c986c4696bd672d0e78491d51fd5fb141268cfabc5fc13256879e54a1b2d95d4",
+    "pid": 5432,
+    "playerUid": 74059002,
+    "managerUid": 2002143382,
+    "profileReportCount": 43,
+    "recruitmentEntryCount": 2,
+    "reports": [
+      {
+        "tag": "0x2035afdd4d8",
+        "person": "0x20336aece80",
+        "scout": "0x2035a76c5f0",
+        "team": "0x20322252c08",
+        "percent": 100,
+        "category": 5,
+        "jca": 20,
+        "scoutJudgement": "1d14"
+      }
+    ],
+    "recruitment": [
+      {
+        "entry": "0x2037b083bc0",
+        "tag": "0x2035afdd448",
+        "person": "0x20336aece80",
+        "scout": "0x2035a76c5f0",
+        "team": "0x20322252c08",
+        "percent": 100,
+        "jca": 20
+      }
+    ]
+  }
+}
