@@ -33,6 +33,15 @@ public final class CatalogSpecifications {
     private CatalogSpecifications() {
     }
 
+    /** Null selects the whole catalog; an empty shortlist deliberately selects no players. */
+    public static Specification<PlayerEntity> players(PlayerFilterCriteria criteria, List<Long> uniqueIds) {
+        Specification<PlayerEntity> filtered = players(criteria);
+        if (uniqueIds == null) return filtered;
+        List<Long> captured = List.copyOf(uniqueIds);
+        return filtered.and((root, query, builder) -> captured.isEmpty()
+                ? builder.disjunction() : root.get("uniqueId").in(captured));
+    }
+
     public static Specification<PlayerEntity> players(PlayerFilterCriteria criteria) {
         PlayerFilterCriteria filter = criteria == null ? PlayerFilterCriteria.empty() : criteria;
         return (root, query, builder) -> {

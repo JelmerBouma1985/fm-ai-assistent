@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 
 @Service
 public class ShortlistFileService {
+    public static final int MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
     private static final String OUTPUT_DIRECTORY_PROPERTY = "fmaiassistent.shortlists.directory";
 
     private final FmfShortlistFile fmf;
@@ -87,6 +88,14 @@ public class ShortlistFileService {
         } catch (IOException exception) {
             throw new IllegalStateException("Could not write the FM27 shortlist to " + outputDirectory, exception);
         }
+    }
+
+    public FmfShortlistFile.Shortlist read(java.io.InputStream input) throws IOException {
+        byte[] bytes = input.readNBytes(MAX_UPLOAD_BYTES + 1);
+        if (bytes.length > MAX_UPLOAD_BYTES) {
+            throw new IllegalArgumentException("Shortlist upload is larger than 20 MB");
+        }
+        return fmf.read(bytes);
     }
 
     /** Session-only history of created shortlists, newest first. Files live on disk; this list does not persist. */

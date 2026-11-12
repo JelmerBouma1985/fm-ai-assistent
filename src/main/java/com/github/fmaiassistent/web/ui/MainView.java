@@ -9,6 +9,7 @@ import com.github.fmaiassistent.staff.StaffAttributeDefinitions;
 import com.github.fmaiassistent.staff.StaffRoleRatingCalculator;
 import com.github.fmaiassistent.service.*;
 import com.github.fmaiassistent.recruitment.RecruitmentCaseService;
+import com.github.fmaiassistent.shortlist.FmfShortlistFile;
 import com.github.fmaiassistent.shortlist.ShortlistFileService;
 import com.github.fmaiassistent.codex.CodexConversationService;
 import com.github.fmaiassistent.antigravity.AntigravityConversationService;
@@ -122,6 +123,7 @@ public class MainView extends VerticalLayout {
     private final DesktopMemorySettings memorySettings;
     private final SnapshotStatusService snapshots;
     private final ContractRepository contracts;
+    private final ShortlistFileService shortlistFiles;
     private final UpdatePanel updatesDialog;
 
     private final Dialog loadingDialog = new Dialog();
@@ -135,6 +137,10 @@ public class MainView extends VerticalLayout {
     private final Span optionalDataWarning = new Span("Some extra data unavailable");
     private final Button settingsButton = new Button(VaadinIcon.COG.create());
     private final Button filterButton = new Button("Filter", VaadinIcon.FILTER.create());
+    private final Button uploadShortlistButton = new Button("Upload shortlist", VaadinIcon.UPLOAD.create());
+    private final Button clearShortlistButton = new Button("Clear shortlist");
+    private List<Long> shortlistPlayerIds;
+    private String shortlistName;
     private final Span status = new Span();
     private Instant lastFreshnessPoll;
     private Boolean lastStale;
@@ -202,6 +208,7 @@ public class MainView extends VerticalLayout {
         this.memorySettings = memorySettings;
         this.snapshots = snapshots;
         this.contracts = contracts;
+        this.shortlistFiles = shortlistFiles;
         this.updatesDialog = new UpdatePanel(updates);
         this.aiAssistant = new AiAssistantView(
                 codexConversations, antigravityConversations, copilotConversations,
@@ -345,7 +352,19 @@ public class MainView extends VerticalLayout {
         workspaceDescription.addClassName("workspace-description");
         Div heading = new Div(workspaceSection, workspaceTitle, workspaceDescription);
         heading.addClassName("workspace-heading-copy");
-        Div header = new Div(heading, filterButton);
+        uploadShortlistButton.addClickListener(event -> openShortlistUploadDialog());
+        clearShortlistButton.setVisible(false);
+        clearShortlistButton.addClickListener(event -> {
+            shortlistPlayerIds = null;
+            shortlistName = null;
+            clearShortlistButton.setVisible(false);
+            updateStatus(null);
+            showPlayers();
+        });
+        HorizontalLayout actions = new HorizontalLayout(uploadShortlistButton, clearShortlistButton, filterButton);
+        actions.setAlignItems(Alignment.CENTER);
+        actions.getStyle().set("flex-wrap", "wrap").set("justify-content", "flex-end");
+        Div header = new Div(heading, actions);
         header.addClassName("workspace-heading");
         return header;
     }
@@ -396,6 +415,8 @@ public class MainView extends VerticalLayout {
         aiAssistantTab.addComponentAsFirst(VaadinIcon.CHAT.create());
         tabs.addSelectedChangeListener(event -> {
             updateWorkspaceHeading(event.getSelectedTab());
+            uploadShortlistButton.setVisible(event.getSelectedTab() == playersTab);
+            clearShortlistButton.setVisible(event.getSelectedTab() == playersTab && shortlistPlayerIds != null);
             filterButton.setVisible(event.getSelectedTab() == playersTab
                     || event.getSelectedTab() == staffTab
                     || event.getSelectedTab() == clubsTab
@@ -696,9 +717,55 @@ public class MainView extends VerticalLayout {
         PlayerFilterCriteria activeFilter = playerFilter;
         setPlayerGrid(columns, activeFilter);
         setFilterActive(!playerFilter.isEmpty());
-        if (!playerFilter.isEmpty()) {
+        if (shortlistPlayerIds != null) {
+            long loaded = players.countPlayers(PlayerFilterCriteria.empty(), shortlistPlayerIds);
+            long showing = activeFilter.isEmpty() ? loaded : players.countPlayers(activeFilter, shortlistPlayerIds);
+            status.setText("Shortlist: " + shortlistName + " | Showing " + showing + " players | "
+                    + loaded + " of " + shortlistPlayerIds.size() + " found in loaded snapshot"
+                    + (loaded < shortlistPlayerIds.size() ? " | Missing players are not in the loaded snapshot" : ""));
+        } else if (!activeFilter.isEmpty()) {
             status.setText("Filtered players " + players.countPlayers(activeFilter)
                     + " | Total players " + players.countPlayers());
+        }
+    }
+
+    private void openShortlistUploadDialog() {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Upload shortlist");
+        dialog.setWidth("480px");
+        dialog.setMaxWidth("calc(100vw - 32px)");
+        com.vaadin.flow.server.streams.UploadHandler handler = event -> {
+            try (var input = event.getInputStream()) {
+                var shortlist = shortlistFiles.read(input);
+                event.getUI().access(() -> {
+                    if (dialog.isOpened()) {
+                        applyShortlist(shortlist);
+                        dialog.close();
+                    }
+                });
+            } catch (IOException | IllegalArgumentException exception) {
+                event.reject("Could not read shortlist");
+                event.getUI().access(() -> Notification.show("Could not read shortlist: "
+                        + exception.getMessage(), 6000, Notification.Position.TOP_CENTER));
+            }
+        };
+        var upload = new com.vaadin.flow.component.upload.Upload(handler);
+        upload.setAcceptedFileExtensions(".fmf");
+        upload.setMaxFiles(1);
+        upload.setMaxFileSize(ShortlistFileService.MAX_UPLOAD_BYTES);
+        upload.addFileRejectedListener(event -> Notification.show(event.getErrorMessage()));
+        dialog.add(new Span("Upload an FM27 .fmf shortlist to show its players from the loaded snapshot. Player filters will be reset."), upload);
+        dialog.getFooter().add(new Button("Cancel", event -> dialog.close()));
+        dialog.open();
+    }
+
+    private void applyShortlist(FmfShortlistFile.Shortlist shortlist) {
+        shortlistPlayerIds = shortlist.playerUniqueIds().stream().distinct().toList();
+        shortlistName = shortlist.name();
+        playerFilter = PlayerFilterCriteria.empty();
+        if (tabs.getSelectedTab() == playersTab) {
+            clearShortlistButton.setVisible(true);
+            showPlayers();
         }
     }
 
@@ -1185,10 +1252,11 @@ public class MainView extends VerticalLayout {
                 }
             }
         }
+        List<Long> capturedShortlist = shortlistPlayerIds;
         playersGrid.setDataProvider(DataProvider.fromCallbacks(
-                query -> players.findPlayerPage(filter, pageable(query.getPage(), query.getPageSize(),
+                query -> players.findPlayerPage(filter, capturedShortlist, pageable(query.getPage(), query.getPageSize(),
                         query.getSortOrders(), MainView::playerSortProperty)).stream(),
-                query -> boundedCount(players.countPlayers(filter))));
+                query -> boundedCount(players.countPlayers(filter, capturedShortlist))));
         content.removeAll();
         content.setSizeFull();
         content.add(playersGrid);
@@ -1826,8 +1894,8 @@ public class MainView extends VerticalLayout {
 
         Button clear = new Button("Clear", VaadinIcon.TRASH.create(), event -> {
             playerFilter = PlayerFilterCriteria.empty();
-            showPlayers();
             updateStatus(null);
+            showPlayers();
             dialog.close();
         });
         Button cancel = new Button("Cancel", VaadinIcon.CLOSE_SMALL.create(), event -> dialog.close());

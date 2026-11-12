@@ -124,12 +124,22 @@ public class PlayerDatabaseService {
 
     @Transactional(readOnly = true)
     public Page<PlayerEntity> findPlayerPage(PlayerFilterCriteria filter, Pageable pageable) {
-        return players.findAll(CatalogSpecifications.players(filter), pageable);
+        return findPlayerPage(filter, null, pageable);
     }
 
     @Transactional(readOnly = true)
     public long countPlayers(PlayerFilterCriteria filter) {
-        return players.count(CatalogSpecifications.players(filter));
+        return countPlayers(filter, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<PlayerEntity> findPlayerPage(PlayerFilterCriteria filter, List<Long> uniqueIds, Pageable pageable) {
+        return players.findAll(CatalogSpecifications.players(filter, uniqueIds), pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public long countPlayers(PlayerFilterCriteria filter, List<Long> uniqueIds) {
+        return players.count(CatalogSpecifications.players(filter, uniqueIds));
     }
 
     @Transactional(readOnly = true)

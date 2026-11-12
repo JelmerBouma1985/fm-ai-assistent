@@ -6,33 +6,83 @@ import com.github.fmaiassistent.codex.CodexAvailability;
 import com.github.fmaiassistent.codex.CodexConversationService;
 import com.github.fmaiassistent.copilot.CopilotAvailability;
 import com.github.fmaiassistent.copilot.CopilotConversationService;
+import com.github.fmaiassistent.domain.entity.PlayerEntity;
 import com.github.fmaiassistent.managedclub.ManagedClubContext;
 import com.github.fmaiassistent.managedclub.ManagedClubContextService;
 import com.github.fmaiassistent.openrouter.OpenRouterConversationService;
+import com.github.fmaiassistent.repository.PlayerFilterCriteria;
 import com.github.fmaiassistent.service.*;
+import com.github.fmaiassistent.shortlist.FmfShortlistFile;
 import com.github.fmaiassistent.snapshot.RefreshCoordinator;
 import com.github.fmaiassistent.snapshot.SnapshotStatusService;
 import com.github.fmaiassistent.tactic.TacticContext;
 import com.github.fmaiassistent.tactic.TacticContextService;
+import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.grid.GridSortOrder;
 import com.vaadin.flow.component.tabs.Tab;
 import com.vaadin.flow.component.tabs.Tabs;
 import com.vaadin.flow.data.provider.SortDirection;
+import com.vaadin.flow.data.provider.Query;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
 
 import java.lang.reflect.Field;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class MainViewTest {
+
+    @Test
+    void uploadedShortlistRestrictsTheGridUntilCleared() throws Exception {
+        MainView view = view();
+        FmfShortlistFile.Shortlist shortlist;
+        try (var input = getClass().getResourceAsStream("/fm27/shortlist-500-players.fmf")) {
+            shortlist = new FmfShortlistFile().read(input.readNBytes(4097));
+        }
+        var ids = shortlist.playerUniqueIds();
+        PlayerEntity target = playerRow(java.util.Map.of("unique_id", ids.getFirst(), "name", "Target"));
+        PlayerEntity other = playerRow(java.util.Map.of("unique_id", 1L, "name", "Other"));
+        PlayerDatabaseService players = field(view, "players");
+        when(players.countPlayers(PlayerFilterCriteria.empty(), ids)).thenReturn(1L);
+        when(players.findPlayerPage(any(), eq(ids), any())).thenReturn(new PageImpl<>(List.of(target)));
+        when(players.findPlayerPage(any(), isNull(), any())).thenReturn(new PageImpl<>(List.of(target, other)));
+
+        var apply = MainView.class.getDeclaredMethod("applyShortlist", FmfShortlistFile.Shortlist.class);
+        apply.setAccessible(true);
+        apply.invoke(view, shortlist);
+        Grid<PlayerEntity> grid = field(view, "playersGrid");
+        assertEquals(1, grid.getDataProvider().size(new Query<>()));
+        assertEquals(List.of(target), grid.getDataProvider().fetch(new Query<>()).toList());
+        com.vaadin.flow.component.html.Span status = field(view, "status");
+        assertTrue(status.getText().contains("1 of 500 found"));
+
+        Tabs tabs = field(view, "tabs");
+        Button upload = field(view, "uploadShortlistButton");
+        Button clear = field(view, "clearShortlistButton");
+        tabs.setSelectedTab(field(view, "staffTab"));
+        assertFalse(upload.isVisible());
+        assertFalse(clear.isVisible());
+        tabs.setSelectedTab(field(view, "playersTab"));
+        assertTrue(upload.isVisible());
+        assertTrue(clear.isVisible());
+        assertEquals(List.of(target), grid.getDataProvider().fetch(new Query<>()).toList());
+        clear.click();
+        assertFalse(clear.isVisible());
+        assertNull(field(view, "shortlistPlayerIds"));
+        assertEquals(List.of(target, other), grid.getDataProvider().fetch(new Query<>()).toList());
+    }
 
     @Test
     @org.junit.jupiter.api.parallel.ResourceLock("java.util.Locale.default")

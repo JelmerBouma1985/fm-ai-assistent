@@ -25,6 +25,24 @@ class CatalogSpecificationsIntegrationTest {
     @Autowired private CompetitionRepository competitions;
 
     @Test
+    void shortlistRestrictsPagesAndCountsAndAnEmptyShortlistNeverShowsTheWholeCatalog() {
+        var club = clubs.save(club("Test club", "League", "Nation", "Male", 1L));
+        players.saveAll(List.of(
+                player("Target", 101L, 23, 151, 160, 18, 20_000, club),
+                player("Other", 102L, 31, 145, 145, 12, 60_000, club)));
+        var shortlist = CatalogSpecifications.players(PlayerFilterCriteria.empty(), List.of(101L, 999L));
+        assertThat(players.count(shortlist)).isEqualTo(1);
+        assertThat(players.findAll(shortlist, org.springframework.data.domain.PageRequest.of(0, 1)).getContent())
+                .extracting(PlayerEntity::getUniqueId).containsExactly(101L);
+        var otherFilter = new PlayerFilterCriteria("Other", null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, false, false, Map.of(), Map.of());
+        assertThat(players.count(CatalogSpecifications.players(otherFilter, List.of(101L)))).isZero();
+        assertThat(players.count(CatalogSpecifications.players(PlayerFilterCriteria.empty(), List.of()))).isZero();
+        assertThat(players.count(CatalogSpecifications.players(PlayerFilterCriteria.empty(), null))).isEqualTo(2);
+    }
+
+    @Test
     void filtersPlayersInTheDatabaseAcrossCatalogRelationshipsAndNumericFields() {
         CompetitionEntity eredivisie = competition("Eredivisie", "Netherlands", "Male", 1L);
         competitions.save(eredivisie);
@@ -95,6 +113,9 @@ class CatalogSpecificationsIntegrationTest {
                 .extracting(PlayerEntity::getUniqueId).containsExactlyInAnyOrder(202L, 203L);
         assertThat(players.findAll(CatalogSpecifications.players(listingFilter(true, true))))
                 .extracting(PlayerEntity::getUniqueId).containsExactly(203L);
+        var listedShortlist = CatalogSpecifications.players(listingFilter(true, false), List.of(202L, 203L));
+        assertThat(players.findAll(listedShortlist)).extracting(PlayerEntity::getUniqueId).containsExactly(203L);
+        assertThat(players.count(listedShortlist)).isEqualTo(1);
         assertThat(players.findAll(CatalogSpecifications.players(PlayerFilterCriteria.empty())))
                 .extracting(PlayerEntity::getUniqueId).containsExactlyInAnyOrder(201L, 202L, 203L, 204L);
     }

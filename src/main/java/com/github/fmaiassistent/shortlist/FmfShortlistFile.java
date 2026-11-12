@@ -21,7 +21,7 @@ import java.util.List;
 public class FmfShortlistFile {
     private static final byte[] AFE_MAGIC = {2, 1, 'a', 'f', 'e', '.', 8, 0, 0};
     private static final byte[] CATALOG_MAGIC = {2, 1, 'f', 'm', 'f', '.', 8, 0, 0};
-    private static final byte[] SHORTLIST_MAGIC = {3, 1, 'f', 'l', 's', '.'};
+    private static final byte[] SHORTLIST_HEADER = {3, 1, 'f', 'l', 's', '.', 2, 0, 1};
     private static final byte[] DETAILS_MAGIC = {3, 1, 'm', 'o', 'a', '.', 4, 0};
     private static final byte[] IMAGE = {1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     private static final byte ARCHIVE_FORMAT = 3;
@@ -33,7 +33,7 @@ public class FmfShortlistFile {
     private static final int MAX_PLAYERS = 10_000;
     private static final long MAX_UNIQUE_ID = 0xffff_ffffL;
     private static final long EMPTY_RESOURCE_TIMESTAMP = -62_135_596_800L;
-    // Fresh FM27 export my_shortlist.fmf, .slf bytes 9..12 (little endian).
+    // Database version used for generated shortlists.
     private static final int SHORTLIST_DATABASE_VERSION = 0x007b4924;
 
     private final SecureRandom random = new SecureRandom();
@@ -82,15 +82,15 @@ public class FmfShortlistFile {
     }
 
     private Shortlist decodeShortlist(byte[] bytes, List<String> resources) {
-        if (!matchesAt(bytes, 0, SHORTLIST_MAGIC) || bytes.length < 18) {
+        if (!matchesAt(bytes, 0, SHORTLIST_HEADER) || bytes.length < 22) {
             throw new IllegalArgumentException("The embedded data is not a supported FM27 player shortlist");
         }
-        long databaseVersion = Integer.toUnsignedLong(littleEndianInt(bytes, 9));
-        if (databaseVersion != SHORTLIST_DATABASE_VERSION) throw new IllegalArgumentException("Unsupported FM27 shortlist database version");
-        Cursor cursor = new Cursor(bytes, 13);
+        Cursor cursor = new Cursor(bytes, SHORTLIST_HEADER.length);
+        long databaseVersion = Integer.toUnsignedLong(cursor.integer());
         String name = cursor.string();
         int count = cursor.integer();
-        if (count < 0 || count > MAX_PLAYERS || cursor.remaining() < (long) count * Integer.BYTES) {
+        if (count < 0 || count > MAX_PLAYERS || cursor.remaining() != count * Integer.BYTES + 1
+                || bytes[bytes.length - 1] != 0) {
             throw new IllegalArgumentException("The embedded player shortlist is damaged");
         }
         List<Long> uniqueIds = new ArrayList<>(count);
@@ -118,8 +118,7 @@ public class FmfShortlistFile {
 
     private static byte[] shortlist(String name, List<Long> uniqueIds) {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        output.writeBytes(SHORTLIST_MAGIC);
-        output.writeBytes(new byte[]{2, 0, 1});
+        output.writeBytes(SHORTLIST_HEADER);
         integer(output, SHORTLIST_DATABASE_VERSION);
         string(output, name);
         integer(output, uniqueIds.size());

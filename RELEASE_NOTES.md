@@ -4,6 +4,7 @@
 
 ### Features
 - add loan/transfer listed filters in player filter UI
+- Upload a shortlist in the Players view
 
 ### Bugfixes
 - Make fixture loading more reliable

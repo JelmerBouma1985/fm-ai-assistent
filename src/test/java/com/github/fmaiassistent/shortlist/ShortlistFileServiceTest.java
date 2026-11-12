@@ -22,6 +22,26 @@ class ShortlistFileServiceTest {
     Path outputDirectory;
 
     @Test
+    void readsUploadedShortlistAndRejectsOversizedStreamsBeforeReadingThemFully() throws Exception {
+        var service = new ShortlistFileService(new FmfShortlistFile(), mock(PlayerDatabaseService.class), outputDirectory);
+        try (var input = getClass().getResourceAsStream("/fm27/shortlist-500-players.fmf")) {
+            assertThat(service.read(input).playerUniqueIds()).hasSize(500);
+        }
+        var consumed = new java.util.concurrent.atomic.AtomicInteger();
+        var oversized = new java.io.InputStream() {
+            @Override public int read() {
+                consumed.incrementAndGet();
+                return 0;
+            }
+        };
+        assertThatThrownBy(() -> service.read(oversized)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Shortlist upload is larger than 20 MB");
+        assertThat(consumed.get()).isEqualTo(ShortlistFileService.MAX_UPLOAD_BYTES + 1);
+        assertThatThrownBy(() -> service.read(new java.io.ByteArrayInputStream(new byte[0])))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void resolvesLoadedPlayersAndCreatesNonOverwritingFmfFiles() throws Exception {
         FmfShortlistFile fmf = new FmfShortlistFile();
         PlayerDatabaseService players = mock(PlayerDatabaseService.class);
