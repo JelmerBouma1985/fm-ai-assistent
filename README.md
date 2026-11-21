@@ -94,6 +94,8 @@ For agent-driven staff recruitment, call `fm27_get_staff_coaching_roles` to disc
 
 Select **Load data** again after opening another save, changing clubs or advancing to data you want the app to refresh. Player, staff, club and competition data is extracted from RAM concurrently and written with bounded database batches; the completed results are committed as one atomic local snapshot, so a failed reader or database write leaves the previous snapshot available.
 
+PostgreSQL replaces snapshot tables with one transactional `TRUNCATE`, then writes JDBC batches with the driver's batch-insert optimization enabled. Tactics, recruitment notes and role-catalogue tables are preserved. Reads can wait during the database replacement; a failed transaction restores the previous snapshot.
+
 ![Player database after loading Football Manager 2027 data](screenshots/players_tab.png)
 
 ## Use the AI assistant

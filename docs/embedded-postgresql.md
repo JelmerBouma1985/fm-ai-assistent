@@ -17,3 +17,11 @@ For an external PostgreSQL database, configure `--app.database.embedded=false`, 
 Desktop updates close the database before copying the whole app data folder. The helper refuses to back up a cluster that still has `postmaster.pid`. Keep PostgreSQL files outside the app installation directory. For a manual backup, stop the app and copy the complete data directory; copying a running cluster is not a consistent backup.
 
 Repository integration tests use isolated real PostgreSQL databases. H2 remains a test-only dependency for historical H2 migration checks and is not part of the shipped application. There is no H2 web console.
+
+## Snapshot replacement
+
+Full refreshes capture and validate the main RAM exports before changing the database. A single PostgreSQL `TRUNCATE ... RESTART IDENTITY RESTRICT` clears the explicitly listed snapshot tables, including contracts and contract terms. It does not cascade into tactics, recruitment cases or role-catalogue tables. Truncation, inserts and metadata are in one transaction; a later failure rolls them all back. PostgreSQL holds exclusive table locks until that transaction completes, so concurrent snapshot reads can wait during replacement. Manager context is resolved after insertion so it uses the new club details.
+
+Snapshot data and metadata use JDBC batches of 500 rows with pgJDBC `reWriteBatchedInserts=true`. Contract-name identity checks query at most 500 IDs together, and already verified identical names are not rewritten. Numeric attributes are bound without intermediate strings. Hibernate remains responsible for ordinary repository access and is configured for ordered batches of 50 where the entity's identifier strategy supports batching. The JDBC snapshot path avoids Hibernate's per-entity insert and persistence-context overhead.
+
+Before committing, `ANALYZE` refreshes statistics for the populated snapshot tables so searches can use current row counts and distributions immediately. Durability settings remain enabled.

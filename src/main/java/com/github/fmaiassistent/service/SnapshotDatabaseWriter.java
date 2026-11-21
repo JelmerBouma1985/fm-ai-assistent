@@ -5,6 +5,7 @@ import com.github.fmaiassistent.domain.entity.CompetitionEntity;
 import com.github.fmaiassistent.domain.entity.FixtureEntity;
 import com.github.fmaiassistent.domain.entity.PlayerEntity;
 import com.github.fmaiassistent.domain.entity.StaffEntity;
+import com.github.fmaiassistent.domain.entity.LoadMetadataEntity;
 import com.github.fmaiassistent.exporter.ClubExporter;
 import com.github.fmaiassistent.exporter.CompetitionExporter;
 import com.github.fmaiassistent.exporter.FixtureExporter;
@@ -137,7 +138,7 @@ public class SnapshotDatabaseWriter {
         var names=competitionNameValues(result,requiredCompetitionUids);
         if(!values.isEmpty())contractBatch(nativeUpsert("club_records", "unique_id,record_index,kind,name,source_address,prefix_hex,module_sha256,uefa_coefficient_hex,uefa_rule_version,financial_loans_hex,financial_loan_clock,financial_ledger_hex,financial_ledger_clock,financial_competitions_hex,financial_history_hex"),values);
         // A legacy/unsupported export has no name capture: never carry labels from an older snapshot.
-        jdbc.update("DELETE FROM competition_name_records");
+        jdbc.execute("TRUNCATE TABLE competition_name_records");
         if(!names.isEmpty())contractBatch("INSERT INTO competition_name_records (unique_id,record_index,source_address,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name) VALUES (?,?,?,?,?,?,?,?,?)",names);
     }
 
@@ -267,18 +268,15 @@ public class SnapshotDatabaseWriter {
                 }
             }
         }
-        for(var name:competitionNames.values()) {
-            var existing=jdbc.query("SELECT unique_id,record_index,source_address,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name FROM competition_name_records WHERE unique_id=?",
-                    (r,n)->new Object[]{r.getLong(1),r.getInt(2),r.getLong(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),r.getString(8),r.getString(9)},name[0]);
-            if(!existing.isEmpty()&&!java.util.Arrays.deepEquals(existing.getFirst(),name))throw new IllegalArgumentException("Contract/financial COMP name conflict");
-        }
-        for(var name:awardNames.values()) {
-            var existing=jdbc.query("SELECT unique_id,record_index,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name FROM award_name_records WHERE unique_id=?",
-                    (r,n)->new Object[]{r.getLong(1),r.getInt(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),r.getString(8)},name[0]);
-            if(!existing.isEmpty()&&!java.util.Arrays.deepEquals(existing.getFirst(),name))throw new IllegalArgumentException("Conflicting AWARD name source profile or payload");
-        }
-        if(!competitionNames.isEmpty())contractBatch(nativeUpsert("competition_name_records", "unique_id,record_index,source_address,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name"),new ArrayList<>(competitionNames.values()));
-        if(!awardNames.isEmpty())contractBatch(nativeUpsert("award_name_records", "unique_id,record_index,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name"),
+        verifyExistingNames("competition_name_records", "unique_id,record_index,source_address,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name", competitionNames,
+                (r,n)->new Object[]{r.getLong(1),r.getInt(2),r.getLong(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),r.getString(8),r.getString(9)},
+                "Contract/financial COMP name conflict");
+        verifyExistingNames("award_name_records", "unique_id,record_index,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name", awardNames,
+                (r,n)->new Object[]{r.getLong(1),r.getInt(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),r.getString(8)},
+                "Conflicting AWARD name source profile or payload");
+        // Existing equal payloads need no UPDATE, avoiding redundant WAL and tuple versions.
+        if(!competitionNames.isEmpty())contractBatch(nativeInsert("competition_name_records", "unique_id,record_index,source_address,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name")+" ON CONFLICT (unique_id) DO NOTHING",new ArrayList<>(competitionNames.values()));
+        if(!awardNames.isEmpty())contractBatch(nativeInsert("award_name_records", "unique_id,record_index,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name")+" ON CONFLICT (unique_id) DO NOTHING",
                 new ArrayList<>(awardNames.values()));
         if (!contracts.isEmpty()) contractBatch("INSERT INTO player_contracts "
                 + "(id,player_id,staff_id,kind,slot,owner_uid,team_uid,agreed_code,base_fee,total_fee,fee_kind,match_threshold,matches_played,"
@@ -291,11 +289,35 @@ public class SnapshotDatabaseWriter {
 
     private static String nativeUpsert(String table, String columns) {
         var names = columns.split(",");
-        return "INSERT INTO " + table + " (" + columns + ") VALUES ("
-                + String.join(",", java.util.Collections.nCopies(names.length, "?"))
-                + ") ON CONFLICT (unique_id) DO UPDATE SET "
+        return nativeInsert(table, columns) + " ON CONFLICT (unique_id) DO UPDATE SET "
                 + java.util.Arrays.stream(names).skip(1).map(name -> name + "=EXCLUDED." + name)
                         .collect(java.util.stream.Collectors.joining(","));
+    }
+
+    private static String nativeInsert(String table, String columns) {
+        return "INSERT INTO " + table + " (" + columns + ") VALUES ("
+                + String.join(",", java.util.Collections.nCopies(columns.split(",").length, "?")) + ")";
+    }
+
+    private void verifyExistingNames(String table, String columns, Map<Long, Object[]> captured,
+            org.springframework.jdbc.core.RowMapper<Object[]> mapper, String conflict) {
+        var ids = new ArrayList<>(captured.keySet());
+        for (int offset = 0; offset < ids.size(); offset += BATCH_SIZE) {
+            var chunk = ids.subList(offset, Math.min(ids.size(), offset + BATCH_SIZE));
+            var existing = jdbc.query("SELECT " + columns + " FROM " + table + " WHERE unique_id IN ("
+                    + String.join(",", java.util.Collections.nCopies(chunk.size(), "?")) + ")", mapper, chunk.toArray());
+            for (var row : existing)
+                if (!java.util.Arrays.deepEquals(row, captured.get((Long) row[0])))
+                    throw new IllegalArgumentException(conflict);
+        }
+    }
+
+    public void saveMetadata(List<LoadMetadataEntity> rows) {
+        jdbc.batchUpdate("INSERT INTO load_metadata (meta_key,meta_value) VALUES (?,?)", rows, BATCH_SIZE,
+                (statement, row) -> {
+                    statement.setString(1, row.getKey());
+                    statement.setString(2, row.getValue());
+                });
     }
 
     private record ContractEntry(com.github.fmaiassistent.domain.ContractSnapshot contract,
@@ -358,6 +380,14 @@ public class SnapshotDatabaseWriter {
         if (value == null) {
             return missingValue(column);
         }
+        // Native exports already contain numbers. Avoid allocating strings for every attribute.
+        if (value instanceof Number number && column.type() != String.class) {
+            if (column.type() == Integer.class) return number.intValue();
+            if (column.type() == Long.class) return number.longValue();
+            if (column.type() == Boolean.class) return number.intValue() != 0;
+            throw new IllegalArgumentException("Unsupported snapshot field type: " + column.type().getName());
+        }
+        if (value instanceof Boolean && column.type() == Boolean.class) return value;
         String text = String.valueOf(value);
         if ("player_traits".equals(column.exportName()) && text.isEmpty()) return "";
         if (text.isBlank()) {
@@ -366,22 +396,10 @@ public class SnapshotDatabaseWriter {
         if (column.type() == String.class) {
             return text;
         }
-        if (!(value instanceof Number number)) {
-            if (column.type() == Boolean.class) {
-                return Boolean.valueOf(text);
-            }
-            return null;
-        }
-        if (column.type() == Integer.class) {
-            return number.intValue();
-        }
-        if (column.type() == Long.class) {
-            return number.longValue();
-        }
         if (column.type() == Boolean.class) {
-            return number.intValue() != 0;
+            return Boolean.valueOf(text);
         }
-        throw new IllegalArgumentException("Unsupported snapshot field type: " + column.type().getName());
+        return null;
     }
 
     private static Object missingValue(ExportColumn column) {

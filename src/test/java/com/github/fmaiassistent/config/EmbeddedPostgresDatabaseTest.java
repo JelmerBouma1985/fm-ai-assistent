@@ -18,6 +18,7 @@ class EmbeddedPostgresDatabaseTest {
         var configuration = new EmbeddedPostgresConfiguration();
         try (var database = new EmbeddedPostgresDatabase(data); var pool = configuration.dataSource(database)) {
             var jdbc = new JdbcTemplate(pool);
+            assertThat(pool.getDataSourceProperties()).containsEntry("reWriteBatchedInserts", "true");
             assertThat(jdbc.queryForObject("SELECT current_setting('server_version_num')::integer", Integer.class))
                     .isBetween(190000, 199999);
             assertThat(jdbc.queryForObject("SHOW fsync", String.class)).isEqualTo("on");

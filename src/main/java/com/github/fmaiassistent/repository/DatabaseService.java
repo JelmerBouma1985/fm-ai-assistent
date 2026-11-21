@@ -12,7 +12,9 @@ import java.util.List;
 @Service
 public class DatabaseService {
 
-    private final List<String> TABLES_TO_TRUNCATE = List.of(
+    private static final List<String> SNAPSHOT_TABLES = List.of(
+            "CONTRACT_TERMS",
+            "PLAYER_CONTRACTS",
             "FIXTURES",
             "PLAYERS",
             "STAFF",
@@ -37,12 +39,18 @@ public class DatabaseService {
     })
     @Transactional
     public void clearAllTables() {
-        // DELETE is intentionally used instead of TRUNCATE. The complete RAM load runs in
-        // one transaction, so a failed read can roll back and leave the previous snapshot
-        // available to the UI and MCP clients.
-        for (String table : TABLES_TO_TRUNCATE) {
-            jdbcTemplate.execute("DELETE FROM " + quote(table));
-        }
+        // PostgreSQL rolls TRUNCATE back with the replacement transaction. List every FK
+        // dependent explicitly: CASCADE must never reach tactics, recruitment or the catalogue.
+        jdbcTemplate.execute("TRUNCATE TABLE " + snapshotTables() + " RESTART IDENTITY RESTRICT");
+    }
+
+    @Transactional
+    public void analyzeSnapshot() {
+        jdbcTemplate.execute("ANALYZE " + snapshotTables());
+    }
+
+    private String snapshotTables() {
+        return SNAPSHOT_TABLES.stream().map(this::quote).collect(java.util.stream.Collectors.joining(","));
     }
 
     private String quote(String identifier) {

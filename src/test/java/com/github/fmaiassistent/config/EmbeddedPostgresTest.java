@@ -38,6 +38,7 @@ public @interface EmbeddedPostgresTest {
             pool.setUsername("postgres");
             pool.setMaximumPoolSize(3);
             pool.setMinimumIdle(1);
+            pool.addDataSourceProperty("reWriteBatchedInserts", "true");
             return pool;
         }
     }

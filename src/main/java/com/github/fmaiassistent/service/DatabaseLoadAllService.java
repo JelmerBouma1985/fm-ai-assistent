@@ -14,7 +14,6 @@ import com.github.fmaiassistent.managedclub.ManagedClubContextService;
 import com.github.fmaiassistent.memory.ProcessReaders;
 import com.github.fmaiassistent.repository.DatabaseService;
 import com.github.fmaiassistent.domain.entity.LoadMetadataEntity;
-import com.github.fmaiassistent.repository.LoadMetadataRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cache.annotation.CacheEvict;
@@ -52,7 +51,6 @@ public class DatabaseLoadAllService {
     private final DatabaseService databaseService;
     private final SnapshotDatabaseWriter snapshotWriter;
     private final ManagedClubContextService managedClubContexts;
-    private final LoadMetadataRepository metadata;
     private final AtomicReference<Consumer<String>> phaseListener = new AtomicReference<>();
     private final AtomicReference<String> warningPrefix = new AtomicReference<>();
 
@@ -63,8 +61,7 @@ public class DatabaseLoadAllService {
             FixtureExporter fixtureExporter,
             DatabaseService databaseService,
             SnapshotDatabaseWriter snapshotWriter,
-            ManagedClubContextService managedClubContexts,
-            LoadMetadataRepository metadata) {
+            ManagedClubContextService managedClubContexts) {
         this.clubs = clubs;
         this.competitions = competitions;
         this.peopleExporter = peopleExporter;
@@ -72,7 +69,6 @@ public class DatabaseLoadAllService {
         this.databaseService = databaseService;
         this.snapshotWriter = snapshotWriter;
         this.managedClubContexts = managedClubContexts;
-        this.metadata = metadata;
     }
 
     @Caching(evict = {
@@ -157,7 +153,7 @@ public class DatabaseLoadAllService {
             reportPhase("Saving staff");
             snapshotWriter.saveStaff(ram.staff(), clubIds);
             log.info("FM27 staff persistence completed in {} ms", elapsedMillis(stepStarted));
-            stepStarted = System.nanoTime();
+            long managerDetectionStarted = System.nanoTime();
             reportPhase("Detecting managed club");
             ManagedClubContextService.Selection detectedManagedClub;
             try {
@@ -174,8 +170,8 @@ public class DatabaseLoadAllService {
                 detectedManagedClub = ManagedClubContextService.Selection.single(managedClubContexts.unavailable(message));
                 log.warn("FM27 data loaded, but the current managed club could not be detected: {}", message);
             }
+            log.info("FM27 managed-club finalization completed in {} ms", elapsedMillis(managerDetectionStarted));
             publishManagedClubAfterCommit(detectedManagedClub);
-            log.info("FM27 managed-club finalization completed in {} ms", elapsedMillis(stepStarted));
             stepStarted = System.nanoTime();
             reportPhase("Saving snapshot");
             String snapshotId = UUID.randomUUID().toString();
@@ -251,8 +247,12 @@ public class DatabaseLoadAllService {
             if (detectedManagedClub.current().careerKey() != null) {
                 snapshotMetadata.add(new LoadMetadataEntity("career_key", detectedManagedClub.current().careerKey()));
             }
-            metadata.saveAll(snapshotMetadata);
+            snapshotWriter.saveMetadata(snapshotMetadata);
             log.info("FM27 snapshot metadata persistence completed in {} ms", elapsedMillis(stepStarted));
+            stepStarted = System.nanoTime();
+            reportPhase("Finalizing snapshot");
+            databaseService.analyzeSnapshot();
+            log.info("FM27 query statistics refreshed in {} ms", elapsedMillis(stepStarted));
             log.info("FM27 database replacement and finalization prepared for commit in {} ms",
                     elapsedMillis(persistenceStarted));
             return new LoadAllResult(

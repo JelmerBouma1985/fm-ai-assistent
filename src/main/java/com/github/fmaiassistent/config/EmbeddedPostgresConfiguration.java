@@ -25,6 +25,7 @@ public class EmbeddedPostgresConfiguration {
         source.setUsername("postgres");
         source.setPoolName("fm-postgresql");
         source.setMaximumPoolSize(10);
+        source.addDataSourceProperty("reWriteBatchedInserts", "true");
         return source;
     }
 }
