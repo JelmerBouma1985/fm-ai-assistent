@@ -1,0 +1,19 @@
+# Embedded PostgreSQL
+
+The application uses [Zonky Embedded PostgreSQL](https://github.com/zonkyio/embedded-postgres) 2.2.2 with PostgreSQL 19.0 binaries bundled for Windows and Linux x64. The binary version is selected through Zonky's `embedded-postgres-binaries-bom` (19.0.0), independently of the Java library version. No separate database installation or download at application startup is required. On Linux, run the app as your normal desktop user; PostgreSQL does not run as root.
+
+The server starts before Liquibase and JPA, listens only on loopback on an automatically chosen port, and stops after the connection pool closes. The data directory is persistent: stopping, restarting or updating the app does not initialize it again. Disk durability settings (`fsync`, `synchronous_commit`, and `full_page_writes`) are enabled rather than Zonky's testing defaults.
+
+Default storage is `~/.fm-ai-assistent/postgresql-19/` (on Windows, `%USERPROFILE%\.fm-ai-assistent\postgresql-19\`). This is the same parent folder previously used by H2. A sibling lock file prevents concurrent application instances from opening the same cluster. An incompatible PostgreSQL major version or incomplete data directory produces a startup error; the application does not erase it.
+
+This change starts with an empty database. The previous H2 `fm-ai-assistent.mv.db` file is never imported, opened or deleted. Use **Load data** to populate the new PostgreSQL snapshot. The role catalogue is installed automatically by Liquibase. A previous app version can still use the preserved H2 file, but changes made in PostgreSQL will not appear in that old database.
+
+Any previous `postgresql-14/` directory is also preserved. PostgreSQL 19 starts its own cluster in `postgresql-19/`; it does not open or upgrade PostgreSQL 14 files. Reload the FM snapshot into the new database. To retain other PostgreSQL 14 data, use PostgreSQL's dump/restore upgrade procedure separately; copying a PostgreSQL 14 cluster into the new directory is not compatible.
+
+Override the cluster directory using `-Dfmaiassistent.database.directory=/path/to/postgresql-19` or `--fmaiassistent.database.directory=/path/to/postgresql-19`. To move an existing cluster, stop the app cleanly before copying its entire directory. Keep a backup and preserve its permissions. Do not point different PostgreSQL major versions at the same files.
+
+For an external PostgreSQL database, configure `--app.database.embedded=false`, `--spring.datasource.url=jdbc:postgresql://host/database`, and the corresponding Spring datasource username/password. Automatic desktop updates require the default embedded location so their backup covers the database; use manual app updates for external or relocated databases.
+
+Desktop updates close the database before copying the whole app data folder. The helper refuses to back up a cluster that still has `postmaster.pid`. Keep PostgreSQL files outside the app installation directory. For a manual backup, stop the app and copy the complete data directory; copying a running cluster is not a consistent backup.
+
+Repository integration tests use isolated real PostgreSQL databases. H2 remains a test-only dependency for historical H2 migration checks and is not part of the shipped application. There is no H2 web console.

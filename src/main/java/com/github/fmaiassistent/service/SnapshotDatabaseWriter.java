@@ -135,7 +135,7 @@ public class SnapshotDatabaseWriter {
                 throw new IllegalArgumentException("Club view/native identity mismatch");
         }
         var names=competitionNameValues(result,requiredCompetitionUids);
-        if(!values.isEmpty())contractBatch("MERGE INTO club_records (unique_id,record_index,kind,name,source_address,prefix_hex,module_sha256,uefa_coefficient_hex,uefa_rule_version,financial_loans_hex,financial_loan_clock,financial_ledger_hex,financial_ledger_clock,financial_competitions_hex,financial_history_hex) KEY(unique_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",values);
+        if(!values.isEmpty())contractBatch(nativeUpsert("club_records", "unique_id,record_index,kind,name,source_address,prefix_hex,module_sha256,uefa_coefficient_hex,uefa_rule_version,financial_loans_hex,financial_loan_clock,financial_ledger_hex,financial_ledger_clock,financial_competitions_hex,financial_history_hex"),values);
         // A legacy/unsupported export has no name capture: never carry labels from an older snapshot.
         jdbc.update("DELETE FROM competition_name_records");
         if(!names.isEmpty())contractBatch("INSERT INTO competition_name_records (unique_id,record_index,source_address,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name) VALUES (?,?,?,?,?,?,?,?,?)",names);
@@ -277,8 +277,8 @@ public class SnapshotDatabaseWriter {
                     (r,n)->new Object[]{r.getLong(1),r.getInt(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),r.getString(8)},name[0]);
             if(!existing.isEmpty()&&!java.util.Arrays.deepEquals(existing.getFirst(),name))throw new IllegalArgumentException("Conflicting AWARD name source profile or payload");
         }
-        if(!competitionNames.isEmpty())contractBatch("MERGE INTO competition_name_records (unique_id,record_index,source_address,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name) KEY(unique_id) VALUES (?,?,?,?,?,?,?,?,?)",new ArrayList<>(competitionNames.values()));
-        if(!awardNames.isEmpty())contractBatch("MERGE INTO award_name_records (unique_id,record_index,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name) KEY(unique_id) VALUES (?,?,?,?,?,?,?,?)",
+        if(!competitionNames.isEmpty())contractBatch(nativeUpsert("competition_name_records", "unique_id,record_index,source_address,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name"),new ArrayList<>(competitionNames.values()));
+        if(!awardNames.isEmpty())contractBatch(nativeUpsert("award_name_records", "unique_id,record_index,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name"),
                 new ArrayList<>(awardNames.values()));
         if (!contracts.isEmpty()) contractBatch("INSERT INTO player_contracts "
                 + "(id,player_id,staff_id,kind,slot,owner_uid,team_uid,agreed_code,base_fee,total_fee,fee_kind,match_threshold,matches_played,"
@@ -287,6 +287,15 @@ public class SnapshotDatabaseWriter {
                 + "VALUES ("+String.join(",",java.util.Collections.nCopies(34,"?"))+")", contracts);
         if (!terms.isEmpty()) contractBatch("INSERT INTO contract_terms "
                 + "(contract_id,term_group,ordinal,raw_hex,value_raw,condition_raw,code_raw,reference_kind,reference_uid,subject_competition_uid,condition_competition_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?)", terms);
+    }
+
+    private static String nativeUpsert(String table, String columns) {
+        var names = columns.split(",");
+        return "INSERT INTO " + table + " (" + columns + ") VALUES ("
+                + String.join(",", java.util.Collections.nCopies(names.length, "?"))
+                + ") ON CONFLICT (unique_id) DO UPDATE SET "
+                + java.util.Arrays.stream(names).skip(1).map(name -> name + "=EXCLUDED." + name)
+                        .collect(java.util.stream.Collectors.joining(","));
     }
 
     private record ContractEntry(com.github.fmaiassistent.domain.ContractSnapshot contract,
@@ -442,7 +451,7 @@ public class SnapshotDatabaseWriter {
     }
 
     private static String quoted(String identifier) {
-        return "\"" + identifier.replace("\"", "\"\"") + "\"";
+        return "\"" + identifier.toLowerCase(java.util.Locale.ROOT).replace("\"", "\"\"") + "\"";
     }
 
     @FunctionalInterface

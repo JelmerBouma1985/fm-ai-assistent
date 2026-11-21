@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 /** Synthetic persistence fixtures exercise source isolation; they do not prove native FM27 offsets. */
+@com.github.fmaiassistent.config.EmbeddedPostgresTest
 @DataJpaTest(showSql=false,properties={"spring.jpa.show-sql=false","logging.level.liquibase=warn"})
 @Import({SnapshotDatabaseWriter.class,ContractRepository.class})
 class NativeModuleProfilePersistenceTest {

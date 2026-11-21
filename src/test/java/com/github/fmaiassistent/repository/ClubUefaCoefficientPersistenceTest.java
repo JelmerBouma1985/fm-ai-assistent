@@ -18,6 +18,7 @@ import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
+@com.github.fmaiassistent.config.EmbeddedPostgresTest
 @DataJpaTest(properties={"spring.jpa.show-sql=false","logging.level.liquibase=warn"})
 @Import(SnapshotDatabaseWriter.class)
 class ClubUefaCoefficientPersistenceTest {

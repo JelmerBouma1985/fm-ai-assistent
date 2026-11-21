@@ -46,6 +46,6 @@ public class DatabaseService {
     }
 
     private String quote(String identifier) {
-        return "\"" + identifier.replace("\"", "\"\"") + "\"";
+        return "\"" + identifier.toLowerCase(java.util.Locale.ROOT).replace("\"", "\"\"") + "\"";
     }
 }

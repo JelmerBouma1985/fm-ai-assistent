@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 
+@com.github.fmaiassistent.config.EmbeddedPostgresTest
 @DataJpaTest(properties={"spring.jpa.show-sql=false","logging.level.liquibase=warn"})
 @Import({SnapshotDatabaseWriter.class,ContractRepository.class})
 class NonPlayingProfilePersistenceTest {
