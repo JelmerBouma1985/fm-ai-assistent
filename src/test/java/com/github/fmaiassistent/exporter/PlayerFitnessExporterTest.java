@@ -12,6 +12,53 @@ import static org.mockito.ArgumentMatchers.*;
 
 class PlayerFitnessExporterTest {
     @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ProcessMemoryReader.Platform.class, names = {"WINDOWS", "LINUX"})
+    void parallelWorkersAreBoundedCloseTheirReadersAndPublishUnknownOptionalContexts(ProcessMemoryReader.Platform platform) throws Exception {
+        var opened = new java.util.concurrent.atomic.AtomicInteger();
+        var closed = new java.util.concurrent.atomic.AtomicInteger();
+        var rows = java.util.stream.IntStream.range(0, 8).mapToObj(i -> (Map<String, Object>)
+                new java.util.HashMap<String, Object>(Map.of("record", "0x10000", "match_load", "old"))).toList();
+        PlayerFitnessExporter.captureParallelRows(pid -> {
+            assertThat(pid).isEqualTo(123); opened.incrementAndGet();
+            return new ProcessMemoryReader() {
+                public int pid() { return pid; }
+                public Platform platform() { return platform; }
+                public List<MemoryRegion> maps() { return List.of(); }
+                public byte[] readBytes(long address, int size) { return new byte[size]; }
+                public void close() { closed.incrementAndGet(); }
+            };
+        }, 123, 0x10000000L, rows, null,
+                com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26620374_SHA256, 40);
+        assertThat(opened.get()).isEqualTo(4);
+        assertThat(closed.get()).isEqualTo(4);
+        for (var row : rows) assertThat(row).containsEntry("match_load", null).containsEntry("training_load", null)
+                .containsEntry("injury_susceptibility", null).containsEntry("overall_risk", null);
+    }
+
+    @Test void aParallelIdentityFailureDoesNotPublishPartialWorkerResults() {
+        var rows = List.<Map<String, Object>>of(new java.util.HashMap<>(Map.of("record", "0x10000", "match_load", "unchanged")));
+        assertThatThrownBy(() -> PlayerFitnessExporter.captureParallelRows(pid -> {
+            throw new PlayerSnapshotValidator.PersonIdentityChangedException("Changed in worker");
+        }, 1, 0x10000000L, rows, null,
+                com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26620374_SHA256, 4))
+                .isInstanceOf(PlayerSnapshotValidator.PersonIdentityChangedException.class);
+        assertThat(rows.getFirst()).containsEntry("match_load", "unchanged");
+    }
+
+    @Test void interruptedParallelCapturePreservesInterruptionAndDoesNotOpenReaders() {
+        var rows = List.<Map<String, Object>>of(new java.util.HashMap<>(Map.of("record", "0x10000")));
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> PlayerFitnessExporter.captureParallelRows(pid -> {
+                throw new AssertionError("No worker should open");
+            }, 1, 0x10000000L, rows, null,
+                    com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26620374_SHA256, 4))
+                    .isInstanceOf(IOException.class).hasMessageContaining("interrupted");
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally { Thread.interrupted(); }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"match_load", "training_load", "injury_susceptibility", "overall_risk", "player context"})
     void aFailedPlayerCalculationPreservesOtherFieldsAndLaterPlayers(String failed) throws Exception {
         var reader = mock(ProcessMemoryReader.class);

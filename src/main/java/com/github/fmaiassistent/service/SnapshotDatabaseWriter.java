@@ -179,9 +179,7 @@ public class SnapshotDatabaseWriter {
     }
 
     private void saveContracts(List<IdentifiedRow> owners, boolean staffOwner) {
-        Long contractId = null;
-        List<Object[]> contracts = new ArrayList<>();
-        List<Object[]> terms = new ArrayList<>();
+        boolean hasContracts = false;
         var awardNames=new LinkedHashMap<Long,Object[]>();
         var competitionNames=new LinkedHashMap<Long,Object[]>();
         for (var person : owners) {
@@ -203,6 +201,7 @@ public class SnapshotDatabaseWriter {
             if(!entries.isEmpty()&&!NativeModuleProfile.supported(contractProfile))
                 throw new IllegalArgumentException("Unsupported contract source profile");
             for(var entry:entries) {
+                hasContracts = true;
                 var c=entry.contract();var future=entry.future();var employment=future==null?null:future.employment();
                 if(employment!=null) {
                     try {com.github.fmaiassistent.exporter.PlayerSnapshotValidator.validateFutureEmployment(employment,c.ownerUid(),employment.offerIndex());}
@@ -210,25 +209,9 @@ public class SnapshotDatabaseWriter {
                 }
                 if (!(person.values().get("unique_id") instanceof Number uid) || uid.longValue() != c.ownerUid())
                     throw new IllegalArgumentException(staffOwner ? "Contract/staff identity mismatch" : "Contract/player identity mismatch");
-                if (contractId == null) contractId = jdbc.queryForObject("SELECT COALESCE(MAX(id),0) FROM player_contracts", Long.class);
-                long id = ++contractId;
-                contracts.add(new Object[]{id, staffOwner ? null : person.id(), staffOwner ? person.id() : null,
-                        c.kind(), future==null?c.slot():null, c.ownerUid(), c.teamUid(),
-                        c.agreedCode(), c.baseFee(), c.totalFee(), c.feeKind(), c.threshold(), c.played(),
-                        c.competitionIndex(), c.competitionUid(), c.conditionKind(), c.internalCompetition(),
-                        c.context1(), c.context2(), c.flagsA0(), c.flagsA8(), c.coreHex(), c.auxiliaryHex(),
-                        contractProfile, c.teamOwnerKind(), c.teamOwnerUid(),
-                        future==null?"PERSON_LINK":"FUTURE_EMPLOYMENT",employment==null?null:employment.offerIndex(),
-                        future==null?null:future.transferDate(),employment==null?null:employment.endDate(),
-                        employment==null?null:employment.wageRaw(),employment==null?null:employment.recordHex(),
-                        employment==null?null:employment.state(),employment==null?null:employment.endDateUsesGameDateFlag()});
                 for (var term : c.terms()) {
                     try{com.github.fmaiassistent.exporter.PlayerSnapshotValidator.validateCompetitionReferences(term);}
                     catch(java.io.IOException invalid){throw new IllegalArgumentException("Invalid competition term references",invalid);}
-                    var refs=term.competitionReferences();
-                    terms.add(new Object[]{id, term.group(), term.ordinal(), term.rawHex(),
-                        term.valueRaw(), term.conditionRaw(), term.codeRaw(), term.referenceKind(), term.referenceUid(),
-                        refs==null?null:refs.subjectUid(),refs==null?null:refs.conditionUid()});
                 }
             }
             Object namesRaw=person.values().get("_award_names");
@@ -278,13 +261,67 @@ public class SnapshotDatabaseWriter {
         if(!competitionNames.isEmpty())contractBatch(nativeInsert("competition_name_records", "unique_id,record_index,source_address,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name")+" ON CONFLICT (unique_id) DO NOTHING",new ArrayList<>(competitionNames.values()));
         if(!awardNames.isEmpty())contractBatch(nativeInsert("award_name_records", "unique_id,record_index,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name")+" ON CONFLICT (unique_id) DO NOTHING",
                 new ArrayList<>(awardNames.values()));
-        if (!contracts.isEmpty()) contractBatch("INSERT INTO player_contracts "
+        if (hasContracts) writeContractBatches(owners, staffOwner);
+    }
+
+    /** Parameters are bounded to one batch; all validation above still completes before writing. */
+    private void writeContractBatches(List<IdentifiedRow> owners, boolean staffOwner) {
+        String contractSql = "INSERT INTO player_contracts "
                 + "(id,player_id,staff_id,kind,slot,owner_uid,team_uid,agreed_code,base_fee,total_fee,fee_kind,match_threshold,matches_played,"
                 + "competition_index,competition_uid,condition_kind,internal_competition,context_1,context_2,flags_a0,flags_a8,core_hex,auxiliary_hex,module_sha256,team_owner_kind,team_owner_uid,"
                 + "source,offer_index,future_transfer_date,future_end_date,future_wage_raw,future_record_hex,future_record_state,future_end_uses_game_date) "
-                + "VALUES ("+String.join(",",java.util.Collections.nCopies(34,"?"))+")", contracts);
-        if (!terms.isEmpty()) contractBatch("INSERT INTO contract_terms "
-                + "(contract_id,term_group,ordinal,raw_hex,value_raw,condition_raw,code_raw,reference_kind,reference_uid,subject_competition_uid,condition_competition_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?)", terms);
+                + "VALUES ("+String.join(",",java.util.Collections.nCopies(34,"?"))+")";
+        String termSql = "INSERT INTO contract_terms "
+                + "(contract_id,term_group,ordinal,raw_hex,value_raw,condition_raw,code_raw,reference_kind,reference_uid,subject_competition_uid,condition_competition_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?)";
+        long firstId = jdbc.queryForObject("SELECT COALESCE(MAX(id),0) FROM player_contracts", Long.class);
+        long id = firstId;
+        var batch = new ArrayList<Object[]>(BATCH_SIZE);
+        for (var person : owners) for (var entry : contractEntries(person)) {
+            var c = entry.contract(); var future = entry.future();
+            var employment = future == null ? null : future.employment();
+            batch.add(new Object[]{++id, staffOwner ? null : person.id(), staffOwner ? person.id() : null,
+                    c.kind(), future==null?c.slot():null, c.ownerUid(), c.teamUid(),
+                    c.agreedCode(), c.baseFee(), c.totalFee(), c.feeKind(), c.threshold(), c.played(),
+                    c.competitionIndex(), c.competitionUid(), c.conditionKind(), c.internalCompetition(),
+                    c.context1(), c.context2(), c.flagsA0(), c.flagsA8(), c.coreHex(), c.auxiliaryHex(),
+                    person.values().get("_contract_profile"), c.teamOwnerKind(), c.teamOwnerUid(),
+                    future==null?"PERSON_LINK":"FUTURE_EMPLOYMENT",employment==null?null:employment.offerIndex(),
+                    future==null?null:future.transferDate(),employment==null?null:employment.endDate(),
+                    employment==null?null:employment.wageRaw(),employment==null?null:employment.recordHex(),
+                    employment==null?null:employment.state(),employment==null?null:employment.endDateUsesGameDateFlag()});
+            flushFullBatch(contractSql, batch);
+        }
+        if (!batch.isEmpty()) contractBatch(contractSql, batch);
+        batch.clear();
+        // All parents precede their terms, including batches spanning multiple owners.
+        id = firstId;
+        for (var person : owners) for (var entry : contractEntries(person)) {
+            id++;
+            for (var term : entry.contract().terms()) {
+                var refs = term.competitionReferences();
+                batch.add(new Object[]{id, term.group(), term.ordinal(), term.rawHex(),
+                        term.valueRaw(), term.conditionRaw(), term.codeRaw(), term.referenceKind(), term.referenceUid(),
+                        refs==null?null:refs.subjectUid(),refs==null?null:refs.conditionUid()});
+                flushFullBatch(termSql, batch);
+            }
+        }
+        if (!batch.isEmpty()) contractBatch(termSql, batch);
+    }
+
+    private void flushFullBatch(String sql, List<Object[]> batch) {
+        if (batch.size() == BATCH_SIZE) { contractBatch(sql, batch); batch.clear(); }
+    }
+
+    private static List<ContractEntry> contractEntries(IdentifiedRow person) {
+        var entries = new ArrayList<ContractEntry>();
+        if (person.values().get("_contracts") instanceof List<?> contracts)
+            for (var item : contracts) entries.add(new ContractEntry((com.github.fmaiassistent.domain.ContractSnapshot) item, null));
+        if (person.values().get("_future_contracts") instanceof List<?> futures)
+            for (var item : futures) {
+                var future = (com.github.fmaiassistent.domain.FutureTransferSnapshot) item;
+                entries.add(new ContractEntry(future.employment().contract(), future));
+            }
+        return entries;
     }
 
     private static String nativeUpsert(String table, String columns) {
@@ -358,6 +395,19 @@ public class SnapshotDatabaseWriter {
         databaseColumns.add("ID");
         exportColumns.stream().map(ExportColumn::databaseName).forEach(databaseColumns::add);
         databaseColumns.addAll(referenceColumns);
+        String columnList = databaseColumns.stream().map(SnapshotDatabaseWriter::quoted)
+                .collect(java.util.stream.Collectors.joining(","));
+        Boolean copied = jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Boolean>) connection ->
+                PostgresCopyWriter.copy(connection, "COPY " + quoted(table) + " (" + columnList
+                        + ") FROM STDIN (FORMAT binary)", databaseColumns.size(), fields -> {
+                    for (var row : rows) {
+                        fields.row();
+                        fields.value(row.id());
+                        for (var column : exportColumns) fields.value(normalizedValue(row, column));
+                        for (var column : referenceColumns) fields.value(referenceValues.get(column).get(row));
+                    }
+                }));
+        if (Boolean.TRUE.equals(copied)) return;
         String sql = "INSERT INTO " + quoted(table) + " ("
                 + databaseColumns.stream().map(SnapshotDatabaseWriter::quoted).reduce((a, b) -> a + "," + b).orElseThrow()
                 + ") VALUES (" + String.join(",", java.util.Collections.nCopies(databaseColumns.size(), "?")) + ")";

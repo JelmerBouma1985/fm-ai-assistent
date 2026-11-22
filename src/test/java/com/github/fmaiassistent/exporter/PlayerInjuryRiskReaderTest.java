@@ -19,6 +19,46 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PlayerInjuryRiskReaderTest {
+    @Test void snapshotPreviousInjuriesKeepFirstMatchAndRespectReaderAndVectorScope() throws Exception {
+        var c = PlayerInjuryRiskLayout.Calculation.current();
+        var bytes = new HashMap<Long, Byte>();
+        for (int i = 0; i < 3; i++) {
+            put(bytes, 0x1000 + i * 8, 0x2000 + i * 0x100, 8);
+            put(bytes, 0x2000 + i * 0x100 + c.previousPlayerIndex(), i == 1 ? 7 : 8, 4);
+            put(bytes, 0x2000 + i * 0x100 + c.previousInjuryIndex(), i + 10, 2);
+        }
+        var memory = sparseMemory(bytes, true);
+        var risk = new PlayerInjuryRiskReader(PlayerInjuryRiskLayout.current(), c,
+                PlayerInjuryRiskLayout.TrainingCategories.current(),
+                com.github.fmaiassistent.memory.PlayerMedicalAssessmentLayout.current(), true);
+        long[] vector = {0x1000, 0x1018};
+        assertThat(risk.previousType(memory, 99, vector, 8, c)).isEqualTo(10);
+        assertThat(risk.previousType(memory, 99, vector, 7, c)).isEqualTo(11);
+        assertThat(risk.previousType(memory, 99, vector, 100, c)).isEqualTo(-1);
+        put(bytes, 0x2000 + c.previousInjuryIndex(), 20, 2);
+        assertThat(risk.previousType(memory, 99, vector, 8, c)).isEqualTo(10);
+        assertThat(new PlayerInjuryRiskReader().previousType(memory, 99, vector, 8, c)).isEqualTo(20);
+        assertThat(risk.previousType(sparseMemory(bytes, true), 99, vector, 8, c)).isEqualTo(20);
+        assertThat(risk.previousType(memory, 99, new long[]{0x1010, 0x1018}, 8, c)).isEqualTo(12);
+        assertThatThrownBy(() -> risk.previousType(memory, 99, new long[]{0x1000, 0x1000 + 800008}, 8, c))
+                .isInstanceOf(IOException.class).hasMessageContaining("range anchor");
+    }
+
+    @Test void unreadableIndexTailFallsBackToTheOriginalShortCircuitLookup() throws Exception {
+        var c = PlayerInjuryRiskLayout.Calculation.current();
+        var bytes = new HashMap<Long, Byte>();
+        put(bytes, 0x1000, 0x2000, 8);
+        put(bytes, 0x2000 + c.previousPlayerIndex(), 7, 4);
+        put(bytes, 0x2000 + c.previousInjuryIndex(), 12, 2);
+        var risk = new PlayerInjuryRiskReader(PlayerInjuryRiskLayout.current(), c,
+                PlayerInjuryRiskLayout.TrainingCategories.current(),
+                com.github.fmaiassistent.memory.PlayerMedicalAssessmentLayout.current(), true);
+        var memory = sparseMemory(bytes, true);
+        assertThat(risk.previousType(memory, 99, new long[]{0x1000, 0x1010}, 7, c)).isEqualTo(12);
+        assertThatThrownBy(() -> risk.previousType(memory, 99, new long[]{0x1000, 0x1010}, 8, c))
+                .isInstanceOf(IOException.class);
+    }
+
     @Test
     void replaysCapturedNativeCategoryTablesAndCatalogueMaximum() throws Exception {
         byte[] input;

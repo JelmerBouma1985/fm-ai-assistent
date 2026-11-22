@@ -33,6 +33,72 @@ class SnapshotReplacementPostgresTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager manager;
 
+    @Test void copyPreservesUtf8ControlCharactersNullsAndNumericWidths() {
+        String name = "Quoted \"name\" \\N\t\n\r caf\u00e9 \u6f22\u5b57";
+        new TransactionTemplate(manager).executeWithoutResult(status -> {
+            database.clearAllTables();
+            writer.savePlayers(new PlayerExporter.ExportResult("", List.of(Map.of(
+                    "unique_id", 0xffffffffL, "name", name, "salary_weekly_raw", Integer.MAX_VALUE,
+                    "fatigue", -1000, "on_duty", true, "player_traits", ""),
+                    Map.of("unique_id", 1L, "name", "\\N"))), Map.of());
+        });
+        assertThat(jdbc.queryForMap("SELECT name,salary_weekly_raw,fatigue,on_duty,player_traits,condition FROM players WHERE unique_id=4294967295"))
+                .containsEntry("name", name).containsEntry("salary_weekly_raw", Integer.MAX_VALUE)
+                .containsEntry("fatigue", -1000).containsEntry("on_duty", true)
+                .containsEntry("player_traits", "").containsEntry("condition", null);
+        assertThat(jdbc.queryForObject("SELECT name FROM players WHERE unique_id=1", String.class)).isEqualTo("\\N");
+    }
+
+    @Test void aCopyFailureRestoresTheOldSnapshotAndReleasesTheCopyProtocol() {
+        assertThatThrownBy(() -> new TransactionTemplate(manager).executeWithoutResult(status -> {
+            database.clearAllTables();
+            writer.savePlayers(new PlayerExporter.ExportResult("", List.of(
+                    Map.of("unique_id", 1L, "name", "Valid"),
+                    Map.of("unique_id", 2L, "name", "x".repeat(1025)))), Map.of());
+        })).isInstanceOf(DataAccessException.class);
+        assertThat(jdbc.queryForObject("SELECT name FROM players", String.class)).isEqualTo("Old player");
+        new TransactionTemplate(manager).executeWithoutResult(status -> {
+            database.clearAllTables();
+            writer.savePlayers(new PlayerExporter.ExportResult("", List.of(Map.of("unique_id", 3L, "name", "Recovered"))), Map.of());
+        });
+        assertThat(jdbc.queryForObject("SELECT name FROM players", String.class)).isEqualTo("Recovered");
+    }
+
+    @Test void aClientSideEncodingFailureCancelsCopyAndRollsBackTheReplacement() {
+        Object invalidName = new Object() {
+            @Override public String toString() { throw new IllegalStateException("Encoding interrupted"); }
+        };
+        assertThatThrownBy(() -> new TransactionTemplate(manager).executeWithoutResult(status -> {
+            database.clearAllTables();
+            writer.savePlayers(new PlayerExporter.ExportResult("", List.of(Map.of("unique_id", 1L, "name", invalidName))), Map.of());
+        })).isInstanceOf(IllegalStateException.class).hasMessage("Encoding interrupted");
+        assertThat(jdbc.queryForObject("SELECT name FROM players", String.class)).isEqualTo("Old player");
+        new TransactionTemplate(manager).executeWithoutResult(status -> {
+            database.clearAllTables();
+            writer.savePlayers(new PlayerExporter.ExportResult("", List.of(Map.of("unique_id", 2L, "name", "Recovered"))), Map.of());
+        });
+        assertThat(jdbc.queryForObject("SELECT name FROM players", String.class)).isEqualTo("Recovered");
+    }
+
+    @Test void contractAndTermBatchesKeepTheirOwnersAcrossMultipleBatchBoundaries() throws Exception {
+        var fixture = Fm27CapturedContractsTest.fixtures().get(0);
+        var capture = Fm27CapturedContractsTest.exporter(fixture, ContractRecordLayout.current())
+                .read(fixture.path("person").asLong(), fixture.path("uid").asLong());
+        var rows = IntStream.range(0, 1050).mapToObj(index -> Map.<String, Object>of(
+                "unique_id", fixture.path("uid").asLong(), "name", "Player " + index,
+                "_contract_profile", NativeModuleProfile.FM27_SHA256, "_contracts", capture)).toList();
+        new TransactionTemplate(manager).executeWithoutResult(status -> {
+            database.clearAllTables();
+            writer.savePlayers(new PlayerExporter.ExportResult("", rows), Map.of());
+        });
+        assertThat(count("player_contracts")).isEqualTo(1050L * capture.size());
+        assertThat(count("contract_terms")).isEqualTo(1050L * capture.stream().mapToLong(c -> c.terms().size()).sum());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM player_contracts c JOIN players p ON p.id=c.player_id WHERE c.owner_uid=p.unique_id", Long.class))
+                .isEqualTo(count("player_contracts"));
+        assertThat(jdbc.queryForObject("SELECT count(DISTINCT c.player_id) FROM contract_terms t JOIN player_contracts c ON c.id=t.contract_id", Long.class))
+                .isEqualTo(1050);
+    }
+
     @BeforeEach void oldSnapshotAndUserData() throws Exception {
         database.clearAllTables();
         var fixture = Fm27CapturedContractsTest.fixtures().get(0);

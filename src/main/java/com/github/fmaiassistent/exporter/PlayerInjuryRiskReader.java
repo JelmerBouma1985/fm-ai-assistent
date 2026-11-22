@@ -13,6 +13,9 @@ public final class PlayerInjuryRiskReader {
     private final PlayerMedicalAssessmentReader medicalAssessment;
     private final PlayerInjuryRiskLayout.Calculation calculationLayout;
     private final PlayerInjuryRiskLayout.TrainingCategories trainingLayout;
+    private final boolean snapshotLookups;
+    private PreviousInjuries previousInjuries;
+    private boolean previousIndexUnavailable;
 
     public PlayerInjuryRiskReader() {
         this(PlayerInjuryRiskLayout.current());
@@ -26,10 +29,17 @@ public final class PlayerInjuryRiskReader {
     PlayerInjuryRiskReader(PlayerInjuryRiskLayout layout, PlayerInjuryRiskLayout.Calculation calculation,
             PlayerInjuryRiskLayout.TrainingCategories training,
             com.github.fmaiassistent.memory.PlayerMedicalAssessmentLayout medical) {
+        this(layout, calculation, training, medical, false);
+    }
+
+    PlayerInjuryRiskReader(PlayerInjuryRiskLayout layout, PlayerInjuryRiskLayout.Calculation calculation,
+            PlayerInjuryRiskLayout.TrainingCategories training,
+            com.github.fmaiassistent.memory.PlayerMedicalAssessmentLayout medical, boolean snapshotLookups) {
         this.layout = Objects.requireNonNull(layout);
         this.calculationLayout = Objects.requireNonNull(calculation);
         this.trainingLayout = Objects.requireNonNull(training);
         this.medicalAssessment = new PlayerMedicalAssessmentReader(medical);
+        this.snapshotLookups = snapshotLookups;
     }
 
     /** Inputs to native 2DB26F0. An absent injury type is represented by zero. */
@@ -237,15 +247,8 @@ public final class PlayerInjuryRiskReader {
             if (manager == 0) return null;
             long vb = r.readU64(player + c.personVirtualBase());
             int personIndex = r.readI32(player + r.readI32(vb + c.personDisplacement()) + c.personIndex());
-            int previousType = -1;
             long[] previous = boundedVector(r, manager, c.previousBegin(), c.previousEnd(), 100000);
-            for (long at = previous[0]; at < previous[1]; at += 8) {
-                long entry = r.readU64(at);
-                if (r.readI32(entry + c.previousPlayerIndex()) == personIndex) {
-                    previousType = r.readI16(entry + c.previousInjuryIndex());
-                    break;
-                }
-            }
+            int previousType = previousType(r, manager, previous, personIndex, c);
             long descriptor = r.readU64(module + c.catalogRva());
             if (descriptor == 0) return null;
             long header = r.readU64(descriptor + c.registryHeader());
@@ -281,6 +284,49 @@ public final class PlayerInjuryRiskReader {
         float score = Math.max(core, physicalRisk(condition, sharpness, matchLoadCategory));
         score *= teamRiskMultiplier;
         return new Result(score, riskLabel(score));
+    }
+
+    private record PreviousInjuries(ProcessMemoryReader reader, long manager, long begin, long end,
+                                    PlayerInjuryRiskLayout.Calculation layout, java.util.Map<Integer, Integer> types) { }
+
+    /** Opt-in only for a reader owned by one cached fitness phase; ordinary live reads remain fresh. */
+    int previousType(ProcessMemoryReader r, long manager, long[] previous, int personIndex,
+            PlayerInjuryRiskLayout.Calculation c) throws IOException {
+        if (snapshotLookups && !previousIndexUnavailable) {
+            var index = previousInjuries;
+            if (index == null || index.reader() != r || index.manager() != manager
+                    || index.begin() != previous[0] || index.end() != previous[1] || !index.layout().equals(c)) {
+                // Keep the same vector cap even for direct callers of this helper.
+                if (previous[0] < 0 || previous[1] < previous[0] || previous[1] - previous[0] > 100000L * 8
+                        || (previous[1] - previous[0]) % 8 != 0) throw new IOException("Player injury risk vector range anchor failed");
+                try {
+                    var types = new java.util.HashMap<Integer, Integer>();
+                    for (long at = previous[0]; at < previous[1]; at += Long.BYTES) {
+                        if (Thread.currentThread().isInterrupted()) throw new IOException("Fitness lookup interrupted");
+                        long entry = r.readU64(at);
+                        types.putIfAbsent(r.readI32(entry + c.previousPlayerIndex()), (int) r.readI16(entry + c.previousInjuryIndex()));
+                    }
+                    index = new PreviousInjuries(r, manager, previous[0], previous[1], c, types);
+                    previousInjuries = index;
+                } catch (PlayerSnapshotValidator.PersonIdentityChangedException changed) {
+                    throw changed;
+                } catch (IOException | RuntimeException unavailable) {
+                    if (Thread.currentThread().isInterrupted() || unavailable instanceof java.util.concurrent.CancellationException)
+                        throw unavailable;
+                    // A later unreadable entry must not hide an earlier valid match.
+                    previousIndexUnavailable = true;
+                    previousInjuries = null;
+                    index = null;
+                }
+            }
+            if (index != null) return index.types().getOrDefault(personIndex, -1);
+        }
+        for (long at = previous[0]; at < previous[1]; at += Long.BYTES) {
+            long entry = r.readU64(at);
+            if (r.readI32(entry + c.previousPlayerIndex()) == personIndex)
+                return r.readI16(entry + c.previousInjuryIndex());
+        }
+        return -1;
     }
 
     private static long[] boundedVector(ProcessMemoryReader r, long owner, int beginOffset, int endOffset,
