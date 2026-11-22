@@ -20,6 +20,25 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PlayerExporterTest {
     @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"WINDOWS,false", "LINUX,false", "WINDOWS,true", "LINUX,true"})
+    void aCompleteRecordUsesOnePayloadReadOnBothPlatforms(ProcessMemoryReader.Platform platform, boolean combined) throws Exception {
+        var memory = minimalPlayerRow(); memory.nativePlatform = platform;
+        int shift = combined ? -PersonMemoryClassifier.PLAYER_STAFF_SHIFT : 0;
+        if (combined) memory.putI32(0x7000 + 4, PersonMemoryClassifier.PLAYER_STAFF_DYNAMIC_OFFSET);
+        for (long address = PERSON - 0x300; address < PERSON + 0xC8; address++) memory.bytes.putIfAbsent(address, (byte) 0);
+        memory.putI16(PERSON + shift + AttributeDefinitions.CURRENT_ABILITY_REL, 120);
+        memory.putI16(PERSON + shift + AttributeDefinitions.POTENTIAL_ABILITY_REL, 140);
+        putPlausiblePlayerBlock(memory, shift, true);
+        memory.putI16(PERSON + shift - 0x30, 9500);
+        memory.putI16(PERSON + shift - 0x2e, -250);
+        memory.putI16(PERSON + shift - 0x2c, 8000);
+        var row = new PlayerExporter().decodeRow(memory, 1, PERSON, "", "", null);
+        assertThat(row).isInstanceOf(SnapshotRow.class).containsEntry("condition", 9500)
+                .containsEntry("fatigue", -250).containsEntry("sharpness", 8000).containsEntry("ca", 120);
+        assertThat(memory.ownerReads).isEqualTo(2); // Fresh classifier read, then one bounded payload window.
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.EnumSource(value = ProcessMemoryReader.Platform.class, names = {"WINDOWS", "LINUX"})
     void optionalScalarsAndTraitsLoadOnBothHostsAndFailuresKeepThePlayer(ProcessMemoryReader.Platform platform) throws Exception {
         var memory = minimalPlayerRow();
@@ -502,6 +521,7 @@ class PlayerExporterTest {
 
     private static final class FakeMemory implements ProcessMemoryReader {
         boolean windows;long forbidden=-1,forbiddenEnd=-1;
+        int ownerReads;
         Platform nativePlatform = Platform.UNKNOWN;
         @Override public Platform platform(){return windows?Platform.WINDOWS:nativePlatform;}
         private final Map<Long, Byte> bytes = new HashMap<>();
@@ -541,6 +561,7 @@ class PlayerExporterTest {
 
         @Override
         public byte[] readBytes(long address, int size) throws IOException {
+            if (address >= PERSON - 0x300 && address < PERSON + 0xC8) ownerReads++;
             if(address<forbiddenEnd&&forbidden<address+size)throw new AssertionError("Wrong-owner future transfer read");
             byte[] out = new byte[size];
             for (int i = 0; i < size; i++) {

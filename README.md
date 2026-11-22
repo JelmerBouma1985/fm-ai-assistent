@@ -94,6 +94,8 @@ For agent-driven staff recruitment, call `fm27_get_staff_coaching_roles` to disc
 
 Select **Load data** again after opening another save, changing clubs or advancing to data you want the app to refresh. Player, staff, club and competition data is extracted from RAM concurrently and written with bounded database batches; the completed results are committed as one atomic local snapshot, so a failed reader or database write leaves the previous snapshot available.
 
+RAM extraction uses bounded per-person payload windows on both Windows and Linux, with narrow reads as a fallback when surrounding memory is inaccessible. Compact player/staff rows reduce temporary heap usage, page-number cache keys reduce hash collisions, and fixture scanning compares native team addresses without boxing them. Windows readers also reuse native read bookkeeping. Readers remain confined to their extraction worker; identity, registry and game-date checks still use fresh reads. These optimizations require no setting changes and preserve the existing exported fields and optional-data warnings. See [measurements and verification](docs/ram-extraction-performance.md).
+
 PostgreSQL replaces snapshot tables with one transactional `TRUNCATE`, then writes JDBC batches with the driver's batch-insert optimization enabled. Tactics, recruitment notes and role-catalogue tables are preserved. Reads can wait during the database replacement; a failed transaction restores the previous snapshot.
 
 ![Player database after loading Football Manager 2027 data](screenshots/players_tab.png)

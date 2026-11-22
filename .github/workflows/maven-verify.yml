@@ -16,8 +16,12 @@ permissions:
 
 jobs:
   verify:
-    name: Clean and verify
-    runs-on: ubuntu-latest
+    name: Clean and verify (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
 
     steps:
@@ -32,13 +36,14 @@ jobs:
           cache: maven
 
       - name: Verify project
+        shell: bash
         run: ./mvnw --batch-mode --no-transfer-progress clean verify
 
       - name: Upload test and coverage reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: verification-reports
+          name: verification-reports-${{ runner.os }}
           path: |
             target/surefire-reports
             target/site/jacoco

@@ -3,6 +3,7 @@ package com.github.fmaiassistent.exporter;
 import com.github.fmaiassistent.linux.FmMemoryStrings;
 import com.github.fmaiassistent.memory.PlayerRecordLayout;
 import com.github.fmaiassistent.memory.ProcessMemoryReader;
+import com.github.fmaiassistent.memory.RecordSnapshotMemoryReader;
 import com.github.fmaiassistent.player.AttributeDefinitions;
 import com.github.fmaiassistent.player.FieldDef;
 import com.github.fmaiassistent.linux.GameDateFinder;
@@ -12,7 +13,6 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,6 +31,8 @@ public class PlayerExporter {
     private final PlayerRecordLayout recordLayout;
     private final com.github.fmaiassistent.memory.PlayerTraitsLayout traitsLayout;
     private final com.github.fmaiassistent.memory.PlayerFitnessLayout fitnessLayout;
+    private final ReadWindow playerWindow;
+    private final ReadWindow combinedWindow;
 
     public PlayerExporter() {
         this(PlayerRecordLayout.current());
@@ -49,6 +51,8 @@ public class PlayerExporter {
         this.recordLayout = recordLayout;
         this.traitsLayout = traitsLayout;
         this.fitnessLayout = fitnessLayout;
+        playerWindow = readWindow(0);
+        combinedWindow = readWindow(-PersonMemoryClassifier.PLAYER_STAFF_SHIFT);
     }
     private static final int MAX_SOURCE_OFFSET = Math.max(
             POSITION_FIELDS.stream().mapToInt(FieldDef::offset).max().orElseThrow(),
@@ -56,6 +60,9 @@ public class PlayerExporter {
             - SOURCE_OBJECT_BASE_OFFSET;
 
     public static final List<String> FIELD_NAMES = buildFieldNames();
+    private static final SnapshotRow.Schema ROW_SCHEMA = new SnapshotRow.Schema(FIELD_NAMES,
+            "_club_address", "_playing_club_address", "_injury_status", "_contracts", "_future_contracts",
+            "_contract_profile", "_future_transfer_profile", "_award_names", "_contract_competition_names");
 
     public ExportResult exportClub(int pid, String club, int build, Long gamePluginBase) throws IOException {
         ExportResult allPlayers = exportAllPlayers(pid, build, gamePluginBase);
@@ -83,11 +90,12 @@ public class PlayerExporter {
     }
 
     Optional<Map<String, Object>> decodeClassifiedRow(
-            ProcessMemoryReader reader,
+            ProcessMemoryReader source,
             int index,
             long record,
             PersonMemoryClassifier.PersonType type,
             LocalDate gameDate) throws IOException {
+        ProcessMemoryReader reader = recordReader(source, record, type);
         Optional<PlayerMemoryLayout> layout = playerMemoryLayout(reader, record, type);
         if (layout.isEmpty()) {
             return Optional.empty();
@@ -118,13 +126,14 @@ public class PlayerExporter {
     }
 
     public Map<String, Object> decodeRow(
-            ProcessMemoryReader reader,
+            ProcessMemoryReader source,
             int index,
             long record,
             String club,
             String playingClub,
             LocalDate gameDate) throws IOException {
-        PersonMemoryClassifier.PersonType type = new PersonMemoryClassifier(reader).classify(record).type();
+        PersonMemoryClassifier.PersonType type = new PersonMemoryClassifier(source).classify(record).type();
+        ProcessMemoryReader reader = recordReader(source, record, type);
         PlayerMemoryLayout layout = playerMemoryLayout(reader, record, type)
                 .orElseThrow(() -> new IOException("Person record is not a valid player: " + type));
         return decodeRow(reader, index, record, club, playingClub, gameDate, layout);
@@ -145,7 +154,7 @@ public class PlayerExporter {
         long displayValue = club.isBlank() ? 0L : reader.readU32(record + recordLayout.direct().displayValueRel());
         Salary salary = salaryValues(reader, record);
 
-        Map<String, Object> row = new LinkedHashMap<>();
+        Map<String, Object> row = new SnapshotRow(ROW_SCHEMA);
         row.put("index", index);
         row.put("record", "0x" + Long.toHexString(record));
         row.put("unique_id", reader.readU32(record + recordLayout.direct().uniqueIdRel()));
@@ -252,6 +261,31 @@ public class PlayerExporter {
             log.warn("FM player {} unavailable ({}); affected fields are unknown and loading will continue", fields,
                     failure.getClass().getSimpleName());
     }
+
+    private ProcessMemoryReader recordReader(ProcessMemoryReader reader, long person, PersonMemoryClassifier.PersonType type)
+            throws IOException {
+        if (!type.hasPlayerData()) return reader;
+        ReadWindow window = type == PersonMemoryClassifier.PersonType.PLAYER_STAFF ? combinedWindow : playerWindow;
+        return new RecordSnapshotMemoryReader(reader, person + window.offset(), window.bytes());
+    }
+
+    private ReadWindow readWindow(int shift) {
+        var d = recordLayout.direct();
+        int lower = 0;
+        for (int offset : new int[]{d.historyCopySourceRel() + shift, d.playingClubRefRel(), d.injuryReferenceRel(),
+                d.dutyReferenceRel(), d.heightCmRel() + shift,
+                d.joinedClubDateRel(), d.homeReputationRel() + shift, d.currentReputationRel() + shift,
+                d.worldReputationRel() + shift, d.currentAbilityRel() + shift, d.potentialAbilityRel() + shift,
+                d.displayValueRel(), fitnessLayout.conditionRel() + shift, fitnessLayout.fatigueRel() + shift,
+                fitnessLayout.sharpnessRel() + shift}) lower = Math.min(lower, offset);
+        int upper = Math.max(traitsLayout.personRel() + traitsLayout.bytes(),
+                Math.max(d.registrationRefRel() + Long.BYTES, Math.max(d.dateOfBirthRel() + 4,
+                        Math.max(d.uniqueIdRel() + 4, d.genderRel() + 1))));
+        upper = Math.max(upper, HIDDEN_DIRECT_FIELDS.stream().mapToInt(FieldDef::offset).max().orElse(0) + 1);
+        return new ReadWindow(lower, upper - lower);
+    }
+
+    private record ReadWindow(int offset, int bytes) { }
 
     Optional<PlayerMemoryLayout> playerMemoryLayout(
             ProcessMemoryReader reader,
