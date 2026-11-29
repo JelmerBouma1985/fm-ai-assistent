@@ -19,7 +19,7 @@ class Steam26797085LayoutsTest {
             assertThat(identity.path("moduleSha256").asString()).isEqualTo(PROFILE);
             assertThat(identity.path("steamBuild").asLong()).isEqualTo(26797085L);
             assertThat(NativeModuleProfile.supported(PROFILE)).isTrue();
-            assertThat(identity.path("roots").size()).isEqualTo(31);
+            assertThat(identity.path("roots").size()).isEqualTo(65);
             for (var root : identity.path("roots")) {
                 int legacy = Integer.decode(root.path("legacy").asString());
                 int expected = Integer.decode(root.path("rva").asString());
@@ -33,14 +33,16 @@ class Steam26797085LayoutsTest {
     }
 
     @Test
-    void changedCalculationCodeCannotReuseThePreviousBuildsMedicalAndTrainingRoots() {
-        assertThat(NativeModuleProfile.supportsFitness(PROFILE)).isFalse();
-        assertThat(NativeModuleProfile.mapsRva(PROFILE, 0x56F5D08)).isFalse();
-        assertThatThrownBy(() -> NativeModuleProfile.rva(PROFILE, 0x56F5D08))
+    void medicalAndTrainingUseTheirIndependentlyVerifiedRoots() {
+        assertThat(NativeModuleProfile.supportsFitness(PROFILE)).isTrue();
+        assertThat(PlayerMatchLoadLayout.forModule(PROFILE).managerRva()).isEqualTo(0x586F868L);
+        assertThat(PlayerMedicalAssessmentLayout.forModule(PROFILE).pathVtableRva()).isEqualTo(0x52A3528L);
+        assertThat(PlayerMedicalStaffLayout.forModule(PROFILE).roleGetterRva()).isEqualTo(0x31E810L);
+        assertThat(PlayerTrainingSelectionLayout.forModule(PROFILE).codeAnchors()).hasSize(4);
+        assertThat(NativeModuleProfile.rva(PROFILE, 0x56F5D08))
+                .isNotEqualTo(NativeModuleProfile.rva(NativeModuleProfile.STEAM_26620374_SHA256, 0x56F5D08));
+        assertThat(NativeModuleProfile.mapsRva(PROFILE, 0x123456)).isFalse();
+        assertThatThrownBy(() -> NativeModuleProfile.rva(PROFILE, 0x123456))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not verified");
-        assertThatThrownBy(() -> PlayerMedicalAssessmentLayout.forModule(PROFILE))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> PlayerTrainingSelectionLayout.forModule(PROFILE))
-                .isInstanceOf(IllegalArgumentException.class);
     }
 }

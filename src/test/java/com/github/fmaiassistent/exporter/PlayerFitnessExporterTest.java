@@ -157,8 +157,7 @@ class PlayerFitnessExporterTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
             com.github.fmaiassistent.memory.NativeModuleProfile.GAME_PASS_SHA256,
-            com.github.fmaiassistent.memory.NativeModuleProfile.GAME_PASS_2524_SHA256,
-            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256})
+            com.github.fmaiassistent.memory.NativeModuleProfile.GAME_PASS_2524_SHA256})
     void unverifiedCalculationsKeepAlreadyDecodedScalarsAndTraitsWithoutReadingCalculationRoots(String profile) throws Exception {
         // This checks the unsupported-calculation boundary, not native scalar offsets.
         var reader = org.mockito.Mockito.mock(ProcessMemoryReader.class);
@@ -182,16 +181,22 @@ class PlayerFitnessExporterTest {
         org.mockito.Mockito.verifyNoMoreInteractions(reader);
     }
 
-    @Test void replaysCurrentBuildCalculatedFitnessFromPassiveRamCapture(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26620374_SHA256,
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256})
+    void replaysCurrentBuildCalculatedFitnessFromPassiveRamCapture(String profile,
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
         var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
         byte[] captured;
-        try (var stream = getClass().getResourceAsStream("/fm27/player-fitness-calculated-26620374-captured.json")) {
+        String fixtureFile = com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256.equals(profile)
+                ? "/fm27/player-fitness-calculated-26797085-captured.json" : "/fm27/player-fitness-calculated-26620374-captured.json";
+        try (var stream = getClass().getResourceAsStream(fixtureFile)) {
             assertThat(stream).isNotNull();
             captured = stream.readNBytes(65_537);
         }
         assertThat(captured.length).isLessThanOrEqualTo(65_536);
         var fixture = mapper.readTree(captured);
-        var profile = com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26620374_SHA256;
         assertThat(fixture.path("moduleSha256").asString()).isEqualTo(profile);
         var bytes = new java.util.HashMap<Long,Byte>();
         fixture.path("memory").properties().forEach(entry -> {
@@ -235,13 +240,17 @@ class PlayerFitnessExporterTest {
             if (previous == null) System.clearProperty(property); else System.setProperty(property, previous);
         }
         // This player's susceptibility requires the external injury archive, which is not part of the fixture.
-        ((tools.jackson.databind.node.ObjectNode) fixture.path("expected").get(2)).putNull("injury_susceptibility");
+        if (com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26620374_SHA256.equals(profile))
+            ((tools.jackson.databind.node.ObjectNode) fixture.path("expected").get(2)).putNull("injury_susceptibility");
         tools.jackson.databind.JsonNode actual = mapper.valueToTree(rows);
         assertThat(actual).isEqualTo(fixture.path("expected"));
     }
 
-    @Test void currentBuildLayoutsAreAnchoredAndRejectEveryShiftedMember() throws Exception {
-        String profile = com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26620374_SHA256;
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26620374_SHA256,
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256})
+    void currentBuildLayoutsAreAnchoredAndRejectEveryShiftedMember(String profile) throws Exception {
         var layouts = List.of(
                 com.github.fmaiassistent.memory.PlayerMatchLoadLayout.forModule(profile),
                 com.github.fmaiassistent.memory.PlayerMedicalAssessmentLayout.forModule(profile),

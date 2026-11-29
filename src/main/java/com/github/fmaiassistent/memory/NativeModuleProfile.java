@@ -32,8 +32,42 @@ public final class NativeModuleProfile {
             STEAM_26797085_SHA256, 406_938_072L);
 
     /** RTTI class/this-offset matches and live registry, date, manager and rule-version roots.
-     * Medical/training calculation code changed and is deliberately excluded. */
+     * Medical/training roots are independently relocated; arithmetic is checked against native emulation. */
     private static final Map<Integer, Integer> STEAM_26797085_RVAS = Map.ofEntries(
+            Map.entry(0x3019A0, 0x31E810),
+            Map.entry(0x301BD0, 0x31EA40),
+            Map.entry(0xF47D90, 0xFA5560),
+            Map.entry(0xF4A0F0, 0xFA78C0),
+            Map.entry(0x4AFB6D8, 0x4C58A78),
+            Map.entry(0x4AFC130, 0x4C594D0),
+            Map.entry(0x4AFC134, 0x4C594D4),
+            Map.entry(0x4AFEC20, 0x4C5BFE0),
+            Map.entry(0x4AFFF50, 0x4C5D400),
+            Map.entry(0x4B01814, 0x4C5ECE4),
+            Map.entry(0x4C8C3A4, 0x4DE7E80),
+            Map.entry(0x4D2A24C, 0x4E8C3DC),
+            Map.entry(0x4D2E314, 0x4E90488),
+            Map.entry(0x4D34208, 0x4E964A0),
+            Map.entry(0x4D36ACC, 0x4E90B7C),
+            Map.entry(0x4EBD048, 0x50321B8),
+            Map.entry(0x4EBD1BC, 0x503232C),
+            Map.entry(0x4EBD42C, 0x503259C),
+            Map.entry(0x4EBD504, 0x5032674),
+            Map.entry(0x4ED8A58, 0x504D788),
+            Map.entry(0x4FBB698, 0x512ADA8),
+            Map.entry(0x4FBB700, 0x512AE10),
+            Map.entry(0x5131588, 0x52A3528),
+            Map.entry(0x56F23B0, 0x586BEE8),
+            Map.entry(0x56F5D08, 0x586F868),
+            Map.entry(0x56F5DE0, 0x586F940),
+            Map.entry(0x56FF311, 0x5879199),
+            Map.entry(0x56FF347, 0x58791CF),
+            Map.entry(0x5703710, 0x587B7F8),
+            Map.entry(0x5703DE0, 0x587BEC8),
+            Map.entry(0x5708A48, 0x58828E8),
+            Map.entry(0x5708A50, 0x58828F0),
+            Map.entry(0x5708BB8, 0x5882A58),
+            Map.entry(0x5709280, 0x5883120),
             Map.entry(0x4B00AE8, 0x4C5DFB8),
             Map.entry(0x4B01058, 0x4C5E528),
             Map.entry(0x4C8C898, 0x4DFF338),
@@ -250,7 +284,8 @@ public final class NativeModuleProfile {
 
     /** Medical/training arithmetic is verified only for these exact executable images. */
     public static boolean supportsFitness(String profile) {
-        return FM27_SHA256.equals(profile) || STEAM_26620374_SHA256.equals(profile);
+        return FM27_SHA256.equals(profile) || STEAM_26620374_SHA256.equals(profile)
+                || STEAM_26797085_SHA256.equals(profile);
     }
 
     public static int fitnessRva(String profile, int legacyRva) {

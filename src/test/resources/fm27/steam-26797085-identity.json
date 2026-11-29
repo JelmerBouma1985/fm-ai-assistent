@@ -184,6 +184,142 @@
     {
       "legacy": "0x5703768",
       "rva": "0x587B850"
+    },
+    {
+      "legacy": "0x3019a0",
+      "rva": "0x31e810"
+    },
+    {
+      "legacy": "0x301bd0",
+      "rva": "0x31ea40"
+    },
+    {
+      "legacy": "0xf47d90",
+      "rva": "0xfa5560"
+    },
+    {
+      "legacy": "0xf4a0f0",
+      "rva": "0xfa78c0"
+    },
+    {
+      "legacy": "0x4afb6d8",
+      "rva": "0x4c58a78"
+    },
+    {
+      "legacy": "0x4afc130",
+      "rva": "0x4c594d0"
+    },
+    {
+      "legacy": "0x4afc134",
+      "rva": "0x4c594d4"
+    },
+    {
+      "legacy": "0x4afec20",
+      "rva": "0x4c5bfe0"
+    },
+    {
+      "legacy": "0x4afff50",
+      "rva": "0x4c5d400"
+    },
+    {
+      "legacy": "0x4b01814",
+      "rva": "0x4c5ece4"
+    },
+    {
+      "legacy": "0x4c8c3a4",
+      "rva": "0x4de7e80"
+    },
+    {
+      "legacy": "0x4d2a24c",
+      "rva": "0x4e8c3dc"
+    },
+    {
+      "legacy": "0x4d2e314",
+      "rva": "0x4e90488"
+    },
+    {
+      "legacy": "0x4d34208",
+      "rva": "0x4e964a0"
+    },
+    {
+      "legacy": "0x4d36acc",
+      "rva": "0x4e90b7c"
+    },
+    {
+      "legacy": "0x4ebd048",
+      "rva": "0x50321b8"
+    },
+    {
+      "legacy": "0x4ebd1bc",
+      "rva": "0x503232c"
+    },
+    {
+      "legacy": "0x4ebd42c",
+      "rva": "0x503259c"
+    },
+    {
+      "legacy": "0x4ebd504",
+      "rva": "0x5032674"
+    },
+    {
+      "legacy": "0x4ed8a58",
+      "rva": "0x504d788"
+    },
+    {
+      "legacy": "0x4fbb698",
+      "rva": "0x512ada8"
+    },
+    {
+      "legacy": "0x4fbb700",
+      "rva": "0x512ae10"
+    },
+    {
+      "legacy": "0x5131588",
+      "rva": "0x52a3528"
+    },
+    {
+      "legacy": "0x56f23b0",
+      "rva": "0x586bee8"
+    },
+    {
+      "legacy": "0x56f5d08",
+      "rva": "0x586f868"
+    },
+    {
+      "legacy": "0x56f5de0",
+      "rva": "0x586f940"
+    },
+    {
+      "legacy": "0x56ff311",
+      "rva": "0x5879199"
+    },
+    {
+      "legacy": "0x56ff347",
+      "rva": "0x58791cf"
+    },
+    {
+      "legacy": "0x5703710",
+      "rva": "0x587b7f8"
+    },
+    {
+      "legacy": "0x5703de0",
+      "rva": "0x587bec8"
+    },
+    {
+      "legacy": "0x5708a48",
+      "rva": "0x58828e8"
+    },
+    {
+      "legacy": "0x5708a50",
+      "rva": "0x58828f0"
+    },
+    {
+      "legacy": "0x5708bb8",
+      "rva": "0x5882a58"
+    },
+    {
+      "legacy": "0x5709280",
+      "rva": "0x5883120"
     }
   ],
   "moduleBytes": 406938072,
@@ -194,10 +330,19 @@
     "competitionSlots": 8216,
     "humanManagerUid": 2002067730,
     "gameDate": "2026-07-06",
-    "ruleVersion": 1687
+    "ruleVersion": 1687,
+    "fitnessKnown": {
+      "condition": 11551,
+      "sharpness": 11551,
+      "fatigue": 11551,
+      "match_load": 11551,
+      "training_load": 1126,
+      "injury_susceptibility": 11125,
+      "overall_risk": 2574
+    }
   },
   "limitations": [
     "Core vtables resolved from PE RTTI class, complete-object offset and construction displacement; globals checked in the loaded save.",
-    "Medical and training calculation routines changed; calculations remain disabled for this image."
+    "Medical/training roots checked by native references and passive capture. Native ability and default-role arithmetic are verified by isolated CPU emulation; this does not establish UI freshness."
   ]
 }

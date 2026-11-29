@@ -49,6 +49,16 @@ class Steam26797085LiveTest {
         assertThat(people.diagnostics().invalidBlocks()).isZero();
         assertThat(people.diagnostics().malformedPointers()).isZero();
         assertThat(people.diagnostics().unreadable()).isZero();
+        var fitnessCounts = new LinkedHashMap<String, Long>();
+        for (String field : List.of("condition", "sharpness", "fatigue", "match_load", "training_load",
+                "injury_susceptibility", "overall_risk")) {
+            long known = people.players().rows().stream().filter(row -> row.get(field) != null).count();
+            fitnessCounts.put(field, known);
+            assertThat(known).as(field + " available players").isPositive();
+        }
+        Files.writeString(Path.of("target/fitness-26797085-verification.json"),
+                JsonMapper.builder().build().writeValueAsString(fitnessCounts));
+        captureFitness(pid, profile, people.players().gameDate(), people.players().rows(), manager.clubName());
         assertThat(people.players().rows()).allSatisfy(row ->
                 assertThat(row.get("_contract_profile")).isEqualTo(profile));
         var contracts = people.players().rows().stream()
@@ -79,6 +89,61 @@ class Steam26797085LiveTest {
                         "clubs", clubs.rows().size(), "competitions", competitions.rows().size(),
                         "fixtures", fixtures.rows().size(), "diagnostics", people.diagnostics(),
                         "managedClub", manager.clubName(), "gameDate", people.players().gameDate())));
+    }
+
+    private static void captureFitness(int pid, String profile, String date,
+            List<Map<String, Object>> players, String club) throws Exception {
+        var memory = new LinkedHashMap<String, String>();
+        var inputs = new ArrayList<Map<String, Object>>();
+        try (var source = ProcessReaders.open(pid)) {
+            long base = FmOffsets.findGamePluginBase(source);
+            // Cover both native PLAYER and PLAYER_AND_NON_PLAYER complete-object displacements.
+            for (int displacement : new int[]{0x288, 0x380}) {
+                for (var player : players) {
+                    if (displacement == 0x288 && !club.equals(player.get("playing_club"))) continue;
+                    long person = Long.decode(player.get("record").toString());
+                    long locator = source.readU64(source.readU64(person) - 8);
+                    if (source.readI32(locator + 4) != displacement) continue;
+                    var row = new LinkedHashMap<String, Object>();
+                    for (String key : List.of("record", "condition", "sharpness", "fatigue")) row.put(key, player.get(key));
+                    inputs.add(row);
+                    break;
+                }
+            }
+            assertThat(inputs).hasSize(2);
+            var recorder = new ProcessMemoryReader() {
+                private int total;
+                public int pid() { return pid; }
+                public Platform platform() { return source.platform(); }
+                public List<MemoryRegion> maps() throws IOException { return source.maps(); }
+                public void close() { }
+                public byte[] readBytes(long address, int size) throws IOException {
+                    if (size < 0 || size > 262144 - total) throw new IOException("Fitness fixture exceeds cap");
+                    byte[] raw = source.readBytes(address, size);
+                    total += size;
+                    String hex = HexFormat.of().formatHex(raw);
+                    String previous = memory.putIfAbsent(address + ":" + size, hex);
+                    if (previous != null && !previous.equals(hex)) throw new IOException("Fitness fixture changed");
+                    return raw;
+                }
+            };
+            var expected = inputs.stream().map(row -> (Map<String, Object>) new LinkedHashMap<>(row)).toList();
+            var method = PlayerFitnessExporter.class.getDeclaredMethod("captureRows", ProcessMemoryReader.class,
+                    long.class, List.class, java.time.LocalDate.class, String.class);
+            method.setAccessible(true);
+            String property = PlayerMedicalAssessmentReader.ARCHIVE_PROPERTY;
+            String previous = System.getProperty(property);
+            try {
+                // Keep the fixture self-contained; archive fallback is verified by its own captured tests.
+                System.setProperty(property, Path.of("target/missing-26797085-injury-history.cmt").toAbsolutePath().toString());
+                method.invoke(null, recorder, base, expected, java.time.LocalDate.parse(date), profile);
+            } finally {
+                if (previous == null) System.clearProperty(property); else System.setProperty(property, previous);
+            }
+            Files.writeString(Path.of("target/player-fitness-calculated-26797085-captured.json"),
+                    JsonMapper.builder().build().writeValueAsString(Map.of("moduleSha256", profile, "module", base,
+                            "date", date, "input", inputs, "expected", expected, "memory", memory)));
+        }
     }
     private static void captureContracts(int pid, String profile, List<Map<String, Object>> owners) throws Exception {
         var mapper = JsonMapper.builder().build();

@@ -10,6 +10,83 @@ import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 
 class PlayerTrainingSelectionReaderTest {
+    @Test void updatedBuildSelectsTheSameRolesAndAttributesAsTheNativeSelector() throws Exception {
+        String profile = com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256;
+        var layout = PlayerTrainingSelectionLayout.forModule(profile);
+        try (var input = getClass().getResourceAsStream("/fm27/player-training-selection-26797085-oracle.json")) {
+            byte[] bytes = input.readNBytes(262_145);
+            assertThat(bytes.length).isLessThanOrEqualTo(262_144);
+            var fixture = JsonMapper.builder().build().readTree(bytes);
+            var memory = new Memory(0x100000L, 0x140000000L);
+            memory.put(memory.player + layout.attributeBase(), new byte[layout.firstAttribute() + 54]);
+            for (var anchor : fixture.path("anchors")) memory.put(memory.module + Long.decode(anchor.path("rva").asString()),
+                    HexFormat.of().parseHex(anchor.path("hex").asString()));
+            memory.put(memory.module + layout.positionRolesRva(), HexFormat.of().parseHex(fixture.path("positionRolesHex").asString()));
+            byte[] ids = HexFormat.of().parseHex(fixture.path("attributeIDsHex").asString());
+            memory.put(0x200000L, ids);
+            memory.put(memory.module + layout.attributesBeginRva(), java.nio.ByteBuffer.allocate(16)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(0x200000L).putLong(0x200000L + ids.length).array());
+            assertThat(fixture.path("selectionVectors").size()).isEqualTo(64);
+            int index = 0;
+            for (var vector : fixture.path("selectionVectors")) {
+                memory.put(memory.player + layout.positions(), HexFormat.of().parseHex(vector.path("positions").asString()));
+                memory.put(memory.player + layout.attributeBase() + layout.firstAttribute(),
+                        HexFormat.of().parseHex(vector.path("attributes").asString()));
+                memory.put(memory.player + layout.currentAbility(), java.nio.ByteBuffer.allocate(2)
+                        .order(java.nio.ByteOrder.LITTLE_ENDIAN).putShort((short) vector.path("ca").asInt()).array());
+                memory.put(memory.player + layout.cachedAbility(), new byte[]{(byte) vector.path("cached").asInt()});
+                var result = new PlayerTrainingSelectionReader(layout, profile)
+                        .read(memory, memory.player, memory.module, vector.path("mask").asInt());
+                assertThat(result.roleBit()).as("native selected-role vector %s", index++)
+                        .isEqualTo(vector.path("selectedRole").asLong());
+                int[] expected = new int[vector.path("selectedAttributes").size()];
+                for (int i = 0; i < expected.length; i++) expected[i] = vector.path("selectedAttributes").get(i).asInt();
+                assertThat(result.nativeAttributeIDs()).containsExactly(expected);
+            }
+            memory.bytes.put(memory.module + layout.codeAnchors().getFirst().rva(), (byte) 0);
+            assertThatThrownBy(() -> new PlayerTrainingSelectionReader(layout, profile)
+                    .read(memory, memory.player, memory.module, 128))
+                    .isInstanceOf(IOException.class).hasMessageContaining("native code anchor");
+        }
+    }
+
+    @Test void updatedBuildMatchesSixHundredOfflineNativeAbilityCalculations() throws Exception {
+        try (var input = getClass().getResourceAsStream("/fm27/player-training-selection-26797085-oracle.json")) {
+            byte[] bytes = input.readNBytes(262_145);
+            assertThat(bytes.length).isLessThanOrEqualTo(262_144);
+            var fixture = JsonMapper.builder().build().readTree(bytes);
+            assertThat(fixture.path("moduleSha256").asString())
+                    .isEqualTo(com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256);
+            try (var classifiers = getClass().getResourceAsStream("/fm27/player-training-role-classifiers.tsv")) {
+                byte[] tables = classifiers.readNBytes(16_385);
+                assertThat(tables.length).isLessThanOrEqualTo(16_384);
+                int count = 0;
+                for (String line : new String(tables, java.nio.charset.StandardCharsets.US_ASCII).split("\\R")) {
+                    if (line.isBlank() || line.startsWith("#")) continue;
+                    String[] fields = line.split("\\t");
+                    assertThat(fixture.path("classifiers").path(fields[0]).asString()).isEqualTo(fields[1]);
+                    count++;
+                }
+                assertThat(count).isEqualTo(50);
+                assertThat(fixture.path("classifiers").size()).isEqualTo(count);
+            }
+            assertThat(fixture.path("vectors").size()).isEqualTo(600);
+            int index = 0;
+            for (var vector : fixture.path("vectors")) {
+                int bit = vector.path("bit").asInt(), position = vector.path("position").asInt();
+                var classifier = fixture.path("classifiers").path(String.valueOf(bit));
+                byte[] importance = classifier.isMissingNode() ? HexFormat.of().parseHex("ff".repeat(54))
+                        : HexFormat.of().parseHex(classifier.asString());
+                int actual = PlayerTrainingSelectionReader.ability(
+                        HexFormat.of().parseHex(vector.path("attributes").asString()), 0,
+                        HexFormat.of().parseHex(vector.path("positions").asString()),
+                        vector.path("ca").asInt(), vector.path("cached").asInt(), 1L << bit, 1 << position,
+                        PlayerTrainingSelectionLayout.positionAttributeIndex(position), importance, false);
+                assertThat(actual).as("native ability vector %s", index++).isEqualTo(vector.path("expected").asInt());
+            }
+        }
+    }
+
     @Test void currentBuildUsesUpdatedPartnerPositionsWithoutTheLegacyLowFamiliarityPenalty() {
         byte[] attrs = new byte[54]; Arrays.fill(attrs, (byte) 100);
         byte[] importance = new byte[54]; Arrays.fill(importance, (byte) -1);
@@ -120,6 +197,9 @@ class PlayerTrainingSelectionReaderTest {
     private static class Memory implements ProcessMemoryReader {
         final long player,module; final Map<Long,Byte> bytes=new HashMap<>();
         Memory(long player,long module){this.player=player;this.module=module;}
+        void put(long address, byte[] data) {
+            for (int i = 0; i < data.length; i++) bytes.put(address + i, data[i]);
+        }
         public int pid(){return 22232;}
         public byte[] readBytes(long at,int size)throws IOException {
             byte[] result=new byte[size];
