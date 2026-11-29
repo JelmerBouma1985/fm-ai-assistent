@@ -3,6 +3,7 @@ package com.github.fmaiassistent.exporter;
 import com.github.fmaiassistent.linux.FmMemoryStrings;
 import com.github.fmaiassistent.linux.GameDateFinder;
 import com.github.fmaiassistent.memory.ProcessMemoryReader;
+import com.github.fmaiassistent.memory.RecordSnapshotMemoryReader;
 import com.github.fmaiassistent.memory.StaffRecordLayout;
 import com.github.fmaiassistent.memory.ContractRecordLayout;
 import com.github.fmaiassistent.staff.StaffAttributeDefinitions;
@@ -11,14 +12,18 @@ import java.io.IOException;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 public class StaffExporter {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(StaffExporter.class);
     private boolean warnedContractType;
+    private static final int ATTRIBUTE_BYTES = StaffAttributeDefinitions.ALL.stream()
+            .mapToInt(StaffAttributeDefinitions.StaffAttribute::offset).max().orElseThrow() + 1;
     public static final List<String> FIELD_NAMES = buildFieldNames();
+    private static final SnapshotRow.Schema ROW_SCHEMA = new SnapshotRow.Schema(FIELD_NAMES,
+            "_club_address", "_contracts", "_future_contracts", "_contract_profile", "_future_transfer_profile",
+            "_award_names", "_contract_competition_names");
 
     private StaffRecordLayout recordLayout = StaffRecordLayout.current();
     private final Long windowsModuleBase;
@@ -56,16 +61,25 @@ public class StaffExporter {
         return people.exportAllStaff(pid, build, gamePluginBase);
     }
 
-    Map<String, Object> decodeRow(ProcessMemoryReader reader, int index, long person, int dynamicOffset) throws IOException {
+    Map<String, Object> decodeRow(ProcessMemoryReader source, int index, long person, int dynamicOffset) throws IOException {
         long staffBase = person - dynamicOffset;
+        long first = staffBase + Math.min(recordLayout.attributesRel(), Math.min(recordLayout.homeReputationRel(),
+                Math.min(recordLayout.currentReputationRel(), Math.min(recordLayout.worldReputationRel(),
+                        Math.min(recordLayout.caRel(), recordLayout.paRel())))));
+        long last = Math.max(person + Math.max(recordLayout.contractRefRel() + Long.BYTES,
+                Math.max(recordLayout.dateOfBirthRel() + 4, Math.max(recordLayout.uniqueIdRel() + 4, recordLayout.genderRel() + 1))),
+                staffBase + Math.max(recordLayout.attributesRel() + ATTRIBUTE_BYTES,
+                        Math.max(recordLayout.paRel(), Math.max(recordLayout.caRel(), Math.max(recordLayout.homeReputationRel(),
+                                Math.max(recordLayout.currentReputationRel(), recordLayout.worldReputationRel())))) + 2));
+        ProcessMemoryReader reader = new RecordSnapshotMemoryReader(source, first, (int) Math.min(Integer.MAX_VALUE, last - first));
         byte[] attributes = reader.readBytes(
                 staffBase + recordLayout.attributesRel(),
-                StaffAttributeDefinitions.ALL.stream().mapToInt(StaffAttributeDefinitions.StaffAttribute::offset).max().orElseThrow() + 1);
+                ATTRIBUTE_BYTES);
         var contract = reader.qwordOrNull(person + recordLayout.contractRefRel());
         var team = contract.flatMap(value -> reader.qwordOrNull(value + recordLayout.contractTeamRel()));
         var club = team.flatMap(value -> reader.qwordOrNull(value + recordLayout.contractClubRel()));
 
-        Map<String, Object> row = new LinkedHashMap<>();
+        Map<String, Object> row = new SnapshotRow(ROW_SCHEMA);
         row.put("staff_index", index);
         row.put("record_address", "0x" + Long.toHexString(person));
         row.put("unique_id", reader.readU32(person + recordLayout.uniqueIdRel()));

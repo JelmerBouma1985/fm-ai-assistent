@@ -9,6 +9,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class LinuxProcessReaderTest {
     @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.LINUX)
+    void recordWindowsWorkWithRealProcMemoryAndFreshReadsStayFresh() throws Exception {
+        try (var allocation = new com.sun.jna.Memory(64);
+             var source = new LinuxProcessReader(Math.toIntExact(ProcessHandle.current().pid()))) {
+            allocation.setByte(0, (byte) 1);
+            long address = com.sun.jna.Pointer.nativeValue(allocation);
+            try (var window = new com.github.fmaiassistent.memory.RecordSnapshotMemoryReader(source, address, 32)) {
+                assertThat(window.readU8(address)).isEqualTo(1);
+                allocation.setByte(0, (byte) 2);
+                assertThat(source.readU8(address)).isEqualTo(2);
+                assertThat(window.readU8(address)).isEqualTo(1);
+                assertThat(window.platform()).isEqualTo(com.github.fmaiassistent.memory.ProcessMemoryReader.Platform.LINUX);
+            }
+            assertThat(source.readU8(address)).isEqualTo(2);
+        }
+    }
+
+    @Test
     void skipsUnsignedKernelMappingsButKeepsReadableUserMappings() {
         String maps = """
                 00012000-00110000 rw-p 00000000 00:00 0

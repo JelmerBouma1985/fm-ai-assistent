@@ -37,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** Passive RAM check for the Onsala BK save used to verify Game Pass build 2524. */
 @EnabledIfSystemProperty(named = "fm27.live.gamepass2524", matches = "true")
+@com.github.fmaiassistent.config.EmbeddedPostgresTest
 @DataJpaTest(properties = {"spring.jpa.show-sql=false", "logging.level.liquibase=warn"}, showSql = false)
 @Import(SnapshotDatabaseWriter.class)
 class GamePass2524LiveTest {
@@ -134,7 +135,7 @@ class GamePass2524LiveTest {
         report.put("financialLedgers", clubs.nativeRecords().stream().filter(c -> c.financialLedgerHex() != null).count());
         report.put("financialLoans", clubs.nativeRecords().stream().filter(c -> c.financialLoansHex() != null).count());
         report.put("financialHistory", clubs.nativeRecords().stream().filter(c -> c.financialHistoryHex() != null).count());
-        report.put("persistence", "All exported tables and contracts saved to isolated transactional H2");
+        report.put("persistence", "All exported tables and contracts saved to isolated transactional PostgreSQL");
         Files.writeString(Path.of("target/gamepass-2524-verification.json"),
                 JsonMapper.builder().build().writeValueAsString(report));
     }

@@ -9,7 +9,7 @@ browsing plus AI-assisted recruitment/tactics advice.
 - Java 25 (enforced `[25,26)` by `maven-enforcer-plugin`), Spring Boot, Vaadin 25.
 - UI is built in Java (Vaadin); no separate frontend code. Frontend CSS lives in
   `src/main/frontend/styles/`.
-- H2 file database + Liquibase (`src/main/resources/db/changelog/`). JPA entities
+- Persistent Zonky embedded PostgreSQL + Liquibase (`src/main/resources/db/changelog/`). JPA entities
   in `domain.entity`, queries via Spring Data repositories + specifications.
 - FM27 RAM access via JNA (`memory`, `linux`, `windows`, `exporter` packages).
 - AI agents: local Codex / Antigravity / Copilot CLIs plus OpenRouter HTTPS.

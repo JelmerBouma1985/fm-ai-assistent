@@ -128,7 +128,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk-25'
 Invoke-RestMethod http://127.0.0.1:8080/actuator/health
 ```
 
-For isolated development startup, pass `-Dfmaiassistent.settings.file=...` to the application JVM (or `spring-boot.run.jvmArguments`) and use an isolated H2 URL through `spring-boot.run.arguments`. Stop the test instance afterwards so port 8080 remains free. The MCP endpoint follows the configured streamable HTTP endpoint; default is `http://127.0.0.1:8080/mcp`.
+For isolated development startup, pass `-Dfmaiassistent.settings.file=...` to the application JVM (or `spring-boot.run.jvmArguments`) and use an isolated PostgreSQL directory with `--fmaiassistent.database.directory=...` through `spring-boot.run.arguments`. Stop the test instance afterwards so port 8080 remains free. The MCP endpoint follows the configured streamable HTTP endpoint; default is `http://127.0.0.1:8080/mcp`.
 
 Repeat this manual procedure on each OS; record PASS/FAIL/NOT RUN separately:
 

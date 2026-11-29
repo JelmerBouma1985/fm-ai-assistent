@@ -26,4 +26,6 @@ src/main/frontend/index.html
 !/docs/updater-test-report.md
 !/docs/tools-management.md
 !/docs/tools-management-test-report.md
+!/docs/embedded-postgresql.md
+!/docs/ram-extraction-performance.md
 /scripts/updater/__pycache__/

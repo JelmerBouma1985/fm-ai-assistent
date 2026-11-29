@@ -37,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** Passive RAM check for the Dordrecht save used to verify Steam build 26620374. */
 @EnabledIfSystemProperty(named = "fm27.live.steam26620374", matches = "true")
+@com.github.fmaiassistent.config.EmbeddedPostgresTest
 @DataJpaTest(properties = {"spring.jpa.show-sql=false", "logging.level.liquibase=warn"}, showSql = false)
 @Import(SnapshotDatabaseWriter.class)
 class Steam26620374LiveTest {
@@ -129,7 +130,7 @@ class Steam26620374LiveTest {
         report.put("financialLedgers", clubs.nativeRecords().stream().filter(c -> c.financialLedgerHex() != null).count());
         report.put("financialLoans", clubs.nativeRecords().stream().filter(c -> c.financialLoansHex() != null).count());
         report.put("financialHistory", clubs.nativeRecords().stream().filter(c -> c.financialHistoryHex() != null).count());
-        report.put("persistence", "All exported tables and contracts saved to isolated transactional H2");
+        report.put("persistence", "All exported tables and contracts saved to isolated transactional PostgreSQL");
         Files.writeString(Path.of("target/steam-26620374-verification.json"),
                 JsonMapper.builder().build().writeValueAsString(report));
     }

@@ -78,9 +78,7 @@ public class UpdateCoordinator {
         worker.execute(() -> {
             try {
                 ImageFiles.safeInstall(installed.root(), home());
-                String expectedDatabase = "jdbc:h2:file:" + home().toString().replace('\\', '/') + "/.fm-ai-assistent/fm-ai-assistent;DB_CLOSE_ON_EXIT=FALSE";
-                String actualDatabase = environment.getProperty("spring.datasource.url", "").replace('\\', '/');
-                if (!expectedDatabase.equals(actualDatabase)) throw new IOException("Automatic updates require the standard home-directory H2 database so a consistent backup can be guaranteed");
+                requireBackedUpDatabase(environment, home());
                 String id = UUID.randomUUID().toString();
                 Files.createDirectories(stateRoot());
                 Path transaction = Files.createDirectory(stateRoot().resolve(id));
@@ -127,6 +125,14 @@ public class UpdateCoordinator {
                 startShutdown(shutdown, transaction);
             } catch (Exception e) { error(e); }
         });
+    }
+
+    static void requireBackedUpDatabase(Environment environment, Path home) throws IOException {
+        Path expected = home.resolve(".fm-ai-assistent/postgresql-19").toAbsolutePath().normalize();
+        Path actual = Path.of(environment.getProperty("fmaiassistent.database.directory", expected.toString()))
+                .toAbsolutePath().normalize();
+        if (!environment.getProperty("app.database.embedded", Boolean.class, true) || !actual.equals(expected))
+            throw new IOException("Automatic updates require the standard home-directory embedded PostgreSQL database so a consistent backup can be guaranteed");
     }
     static void startShutdown(Consumer<Path> shutdown, Path transaction) {
         // The updater worker is a daemon. Keep shutdown alive after Spring and

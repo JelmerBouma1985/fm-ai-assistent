@@ -19,6 +19,19 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StaffExporterTest {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ProcessMemoryReader.Platform.class, names = {"WINDOWS", "LINUX"})
+    void batchesStaffPayloadWithoutChangingFieldsOnEitherPlatform(ProcessMemoryReader.Platform platform) throws Exception {
+        var expected = new StaffExporter().decodeRow(validStaffMemory(), 7, PERSON, 0x100);
+        var memory = validStaffMemory(); memory.platform = platform;
+        for (long address = BASE + 0x10; address < PERSON + 0xb0; address++)
+            memory.bytes.putIfAbsent(address, (byte) 0);
+        var row = new StaffExporter().decodeRow(memory, 7, PERSON, 0x100);
+        assertThat(row).isInstanceOf(SnapshotRow.class).isEqualTo(expected);
+        assertThat(memory.readAddresses.stream().filter(address -> address >= BASE + 0x10 && address < PERSON + 0xb0))
+                .containsExactly(BASE + 0x10);
+    }
+
     @Test void unreadableContractTypeKeepsStaffAndLeavesEndDateUnknown() throws Exception {
         var memory = org.mockito.Mockito.spy(validStaffMemory());
         org.mockito.Mockito.doThrow(new IOException("Unavailable optional contract type")).when(memory).readU64(CONTRACT);
@@ -228,6 +241,8 @@ class StaffExporterTest {
     }
 
     private static final class FakeMemory implements ProcessMemoryReader {
+        private Platform platform = Platform.UNKNOWN;
+        @Override public Platform platform() { return platform; }
         private final Map<Long, Byte> bytes = new HashMap<>();
         private final java.util.List<Long> readAddresses=new java.util.ArrayList<>();
         void fill(long address, int length, int value) { for (int i = 0; i < length; i++) putU8(address + i, value); }

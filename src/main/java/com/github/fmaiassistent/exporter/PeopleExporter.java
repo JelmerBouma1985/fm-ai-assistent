@@ -137,7 +137,7 @@ public class PeopleExporter {
             contractOwners.addAll(scan.staffRows());
             var warnings = new ArrayList<>(captureOptionalData(coordinator, gamePluginBase, contractOwners));
             if (staffNative != null && staffNative.warning() != null) warnings.add(staffNative.warning());
-            PlayerFitnessExporter.capture(coordinator, gamePluginBase, scan.playerRows(), gameDate);
+            PlayerFitnessExporter.capture(coordinator, gamePluginBase, scan.playerRows(), gameDate, readers, processors);
             verifyPeopleTable(coordinator, build, gamePluginBase, bounds, pointerTable);
             List<Map<String, Object>> playerRows = finishPlayers(scan.playerRows(), gameDate);
             List<Map<String, Object>> staffRows = finishStaff(scan.staffRows(), gameDate);

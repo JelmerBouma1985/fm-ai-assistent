@@ -67,7 +67,7 @@ Linux Bash (owner must validate on Linux):
 For destructive tests use the scripts below. They additionally set
 `--app.updates.test-home=<sandbox>/profile`, which changes Java `user.home`
 before Spring starts. This requires explicit local/developer flags and a
-`.fmai-updater-test-profile` marker. H2, settings, logs and default exports then
+`.fmai-updater-test-profile` marker. PostgreSQL, settings, logs and default exports then
 stay in the disposable profile. Do not add custom datasource/export overrides.
 The updater refuses nonstandard datasource URLs whose backup it cannot ensure.
 
@@ -176,7 +176,7 @@ After the old processes exit, the helper waits for that port to be free before
 backing up or replacing files. The new app starts on the same port; updater
 restarts never fall back to another port if it becomes occupied.
 
-Only after shutdown closes H2 does the helper copy normal user data (excluding
+Only after shutdown closes PostgreSQL does the helper copy normal user data (excluding
 updater state) into `<transaction>/data-backup`. Linked/special data files abort
 backup. This consistent pre-update backup is separate from binary rollback.
 Normal data directories are never installation replacement/deletion targets.

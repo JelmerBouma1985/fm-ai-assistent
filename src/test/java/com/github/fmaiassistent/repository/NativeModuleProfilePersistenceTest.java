@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 /** Synthetic persistence fixtures exercise source isolation; they do not prove native FM27 offsets. */
+@com.github.fmaiassistent.config.EmbeddedPostgresTest
 @DataJpaTest(showSql=false,properties={"spring.jpa.show-sql=false","logging.level.liquibase=warn"})
 @Import({SnapshotDatabaseWriter.class,ContractRepository.class})
 class NativeModuleProfilePersistenceTest {
@@ -40,6 +41,35 @@ class NativeModuleProfilePersistenceTest {
     @Autowired CompetitionNameRepository competitionNames;
     @Autowired JdbcTemplate jdbc;
     @Autowired jakarta.persistence.EntityManager em;
+
+    @Test void awardChecksUseBoundedQueriesAndRepeatedNamesDoNotRewriteRows() {
+        var observed = org.mockito.Mockito.spy(jdbc);
+        var bulk = new SnapshotDatabaseWriter(observed);
+        var rows = java.util.stream.IntStream.range(0, 600)
+                .mapToObj(index -> owner(1000L + index, NativeModuleProfile.FM27_SHA256, 50000L + index, index)).toList();
+        bulk.savePlayers(new PlayerExporter.ExportResult("", rows), Map.of());
+        long lookups = org.mockito.Mockito.mockingDetails(observed).getInvocations().stream()
+                .filter(call -> call.getMethod().getName().equals("query")
+                        && call.getMethod().getParameterTypes()[1] == org.springframework.jdbc.core.RowMapper.class
+                        && call.getArgument(0, String.class).contains("FROM award_name_records WHERE unique_id"))
+                .count();
+        assertThat(lookups).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM award_name_records", Long.class)).isEqualTo(600);
+        String tuple = jdbc.queryForObject("SELECT ctid::text FROM award_name_records WHERE unique_id=50000", String.class);
+        bulk.saveStaff(new com.github.fmaiassistent.exporter.StaffExporter.ExportResult("",
+                List.of(owner(9001, NativeModuleProfile.FM27_SHA256, 50000, 0))), Map.of());
+        assertThat(jdbc.queryForObject("SELECT ctid::text FROM award_name_records WHERE unique_id=50000", String.class)).isEqualTo(tuple);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM award_name_records", Long.class)).isEqualTo(600);
+    }
+
+    @Test void batchedChecksStillRejectAnExistingAwardFromAnotherProfile() {
+        writer.savePlayers(new PlayerExporter.ExportResult("", List.of(owner(101, NativeModuleProfile.FM27_SHA256))), Map.of());
+        assertThatThrownBy(() -> writer.saveStaff(new com.github.fmaiassistent.exporter.StaffExporter.ExportResult("",
+                List.of(owner(102, NativeModuleProfile.STEAM_26620374_SHA256))), Map.of()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Conflicting AWARD name source profile");
+        assertThat(jdbc.queryForObject("SELECT module_sha256 FROM award_name_records WHERE unique_id=55", String.class))
+                .isEqualTo(NativeModuleProfile.FM27_SHA256);
+    }
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {NativeModuleProfile.FM27_SHA256,
@@ -136,11 +166,15 @@ class NativeModuleProfilePersistenceTest {
     }
 
     private static Map<String,Object> owner(long uid,String profile) {
+        return owner(uid, profile, 55, 4);
+    }
+
+    private static Map<String,Object> owner(long uid,String profile,long awardUid,int awardIndex) {
         byte[] bonus=new byte[16];ByteBuffer.wrap(bonus).order(ByteOrder.LITTLE_ENDIAN).putInt(8,150);
-        var term=new ContractSnapshot.Term("FULL_98",0,HexFormat.of().formatHex(bonus),null,null,null,"AWARD",55L);
+        var term=new ContractSnapshot.Term("FULL_98",0,HexFormat.of().formatHex(bonus),null,null,null,"AWARD",awardUid);
         var contract=new ContractSnapshot("FULL",-1,uid,null,3,null,null,null,null,null,null,null,
                 null,null,null,null,null,null,"00".repeat(248),null,List.of(term),null,null);
-        var name=new NativeAwardNameSnapshot(55,4,prefix(4,55),text("Synthetic award"),null,"Synthetic award",null);
+        var name=new NativeAwardNameSnapshot(awardUid,awardIndex,prefix(awardIndex,(int)awardUid),text("Synthetic award"),null,"Synthetic award",null);
         return new HashMap<>(Map.of("unique_id",uid,"name","Synthetic owner "+uid,"_contract_profile",profile,
                 "_contracts",List.of(contract),"_award_names",List.of(name)));
     }
