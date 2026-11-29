@@ -1,0 +1,203 @@
+{
+  "moduleSha256": "4781439443abfb4b8197de03f1bed5b76063c862d014cfe01c5f54d83c9875ee",
+  "roots": [
+    {
+      "legacy": "0x4b00ae8",
+      "rva": "0x4c5dfb8",
+      "name": ".?AVFULL_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4b01058",
+      "rva": "0x4c5e528",
+      "name": ".?AVBASIC_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4c8c898",
+      "rva": "0x4dff338",
+      "name": ".?AVTRANSFER_MANAGER@@",
+      "offset": 24,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cb2718",
+      "rva": "0x4df6298",
+      "name": ".?AVNON_PLAYING_DATA@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cc08d8",
+      "rva": "0x4e21778",
+      "name": ".?AVHUMAN_NON_PLAYER@db@@",
+      "offset": 1088,
+      "construction": 4
+    },
+    {
+      "legacy": "0x4cda1f8",
+      "rva": "0x4e3c1c8",
+      "name": ".?AVCLUB@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cdfad8",
+      "rva": "0x4e41b88",
+      "name": ".?AVCOMP@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4ce1108",
+      "rva": "0x4e42f38",
+      "name": ".?AVTEAM@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cec0b8",
+      "rva": "0x4e4e018",
+      "name": ".?AVNATIONAL_TEAM_CONTAINER@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cf07f8",
+      "rva": "0x4e52768",
+      "name": ".?AVCLUB_FINANCE_BASE@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cf0cc8",
+      "rva": "0x4e52c38",
+      "name": ".?AVCLUB_FINANCE@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cf6078",
+      "rva": "0x4e57fe8",
+      "name": ".?AVAWARD@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4d8be78",
+      "rva": "0x4eecf78",
+      "name": ".?AVACTUAL_NON_PLAYER@db@@",
+      "offset": 256,
+      "construction": 4
+    },
+    {
+      "legacy": "0x4dc2288",
+      "rva": "0x4f23188",
+      "name": ".?AVNATIONAL_TEAM@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4dc91f8",
+      "rva": "0x4f2a0f8",
+      "name": ".?AVLOAN_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4e195b8",
+      "rva": "0x4f82608",
+      "name": ".?AVLOAN_OFFER@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4f392e8",
+      "rva": "0x50b7438",
+      "name": ".?AVFULL_TRANSFER_OFFER@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4f53f28",
+      "rva": "0x50d20a8",
+      "name": ".?AVB_CLUB_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4f65538",
+      "rva": "0x5085808",
+      "name": ".?AVLEAGUE_BODY_CLUB@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4f75f38",
+      "rva": "0x50eb028",
+      "name": ".?AVACTUAL_PLAYER_AND_NON_PLAYER@db@@",
+      "offset": 896,
+      "construction": 4
+    },
+    {
+      "legacy": "0x56AD378",
+      "rva": "0x58268E0"
+    },
+    {
+      "legacy": "0x56C212A",
+      "rva": "0x583BAAA"
+    },
+    {
+      "legacy": "0x56F2EF0",
+      "rva": "0x586CA40"
+    },
+    {
+      "legacy": "0x56F32C8",
+      "rva": "0x586CE18"
+    },
+    {
+      "legacy": "0x57035E8",
+      "rva": "0x587B6D0"
+    },
+    {
+      "legacy": "0x57036D0",
+      "rva": "0x587B7B8"
+    },
+    {
+      "legacy": "0x57036E0",
+      "rva": "0x587B7C8"
+    },
+    {
+      "legacy": "0x57036E8",
+      "rva": "0x587B7D0"
+    },
+    {
+      "legacy": "0x5703730",
+      "rva": "0x587B818"
+    },
+    {
+      "legacy": "0x5703738",
+      "rva": "0x587B820"
+    },
+    {
+      "legacy": "0x5703768",
+      "rva": "0x587B850"
+    }
+  ],
+  "moduleBytes": 406938072,
+  "steamBuild": 26797085,
+  "verification": {
+    "peopleSlots": 44105,
+    "clubSlots": 22311,
+    "competitionSlots": 8216,
+    "humanManagerUid": 2002067730,
+    "gameDate": "2026-07-06",
+    "ruleVersion": 1687
+  },
+  "limitations": [
+    "Core vtables resolved from PE RTTI class, complete-object offset and construction displacement; globals checked in the loaded save.",
+    "Medical and training calculation routines changed; calculations remain disabled for this image."
+  ]
+}

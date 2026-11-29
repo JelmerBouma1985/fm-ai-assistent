@@ -157,9 +157,10 @@ class PlayerFitnessExporterTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
             com.github.fmaiassistent.memory.NativeModuleProfile.GAME_PASS_SHA256,
-            com.github.fmaiassistent.memory.NativeModuleProfile.GAME_PASS_2524_SHA256})
-    void gamePassKeepsAlreadyDecodedScalarsAndTraitsWithoutReadingSteamCalculationRoots(String profile) throws Exception {
-        // This checks the unsupported-calculation boundary, not native Game Pass scalar offsets.
+            com.github.fmaiassistent.memory.NativeModuleProfile.GAME_PASS_2524_SHA256,
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256})
+    void unverifiedCalculationsKeepAlreadyDecodedScalarsAndTraitsWithoutReadingCalculationRoots(String profile) throws Exception {
+        // This checks the unsupported-calculation boundary, not native scalar offsets.
         var reader = org.mockito.Mockito.mock(ProcessMemoryReader.class);
         org.mockito.Mockito.when(reader.platform()).thenReturn(ProcessMemoryReader.Platform.WINDOWS);
         byte[] identity = java.nio.ByteBuffer.allocate(16).order(java.nio.ByteOrder.LITTLE_ENDIAN)

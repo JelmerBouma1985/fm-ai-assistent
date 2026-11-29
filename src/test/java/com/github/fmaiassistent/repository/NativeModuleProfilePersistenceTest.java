@@ -44,7 +44,7 @@ class NativeModuleProfilePersistenceTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {NativeModuleProfile.FM27_SHA256,
             NativeModuleProfile.STEAM_26620374_SHA256, NativeModuleProfile.GAME_PASS_SHA256,
-            NativeModuleProfile.GAME_PASS_2524_SHA256})
+            NativeModuleProfile.GAME_PASS_2524_SHA256, NativeModuleProfile.STEAM_26797085_SHA256})
     void preservesActualContractAndAwardHashAndDoesNotJoinUnsupportedProfiles(String profile) {
         writer.savePlayers(new PlayerExporter.ExportResult("",List.of(owner(101,profile))),Map.of());
         long id=jdbc.queryForObject("SELECT id FROM players WHERE unique_id=101",Long.class);
@@ -86,7 +86,7 @@ class NativeModuleProfilePersistenceTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {NativeModuleProfile.FM27_SHA256,
-            NativeModuleProfile.STEAM_26620374_SHA256, NativeModuleProfile.GAME_PASS_2524_SHA256})
+            NativeModuleProfile.STEAM_26620374_SHA256, NativeModuleProfile.GAME_PASS_2524_SHA256, NativeModuleProfile.STEAM_26797085_SHA256})
     void coefficientPaginationIncludesOnlyTheSupportedProfile(String profile) {
         byte[] bytes=new byte[76];ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(0x44,1000);
         String hex=HexFormat.of().formatHex(bytes);
