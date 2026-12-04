@@ -217,7 +217,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <!-- Use the resolved dependency: imported BOMs can override mockito.version. -->
-                    <argLine>@{argLine} -javaagent:"${org.mockito:mockito-core:jar}"</argLine>
+                    <argLine>@{argLine} -XX:+UseCompactObjectHeaders -javaagent:"${org.mockito:mockito-core:jar}"</argLine>
                 </configuration>
             </plugin>
             <plugin>
@@ -295,6 +295,7 @@
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <configuration>
                     <mainClass>${application.main.class}</mainClass>
+                    <jvmArguments>-XX:+UseCompactObjectHeaders</jvmArguments>
                 </configuration>
             </plugin>
             <plugin>
@@ -429,6 +430,8 @@
                                         <argument>-Dfile.encoding=UTF-8</argument>
                                         <argument>--java-options</argument>
                                         <argument>-Xmx6g</argument>
+                                        <argument>--java-options</argument>
+                                        <argument>-XX:+UseCompactObjectHeaders</argument>
                                         <argument>--java-options</argument>
                                         <argument>-Dvaadin.productionMode=true</argument>
                                         <argument>--java-options</argument>

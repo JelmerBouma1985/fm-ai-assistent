@@ -69,10 +69,12 @@ chmod +x fm-ai-assistent
 Install Java 25 or newer, download the JAR, and run:
 
 ```bash
-java -jar fm-ai-assistent.jar
+java -XX:+UseCompactObjectHeaders -jar fm-ai-assistent.jar
 ```
 
 The application is available at [http://127.0.0.1:8080](http://127.0.0.1:8080). The desktop application normally opens this page automatically.
+
+Spring-managed tasks and HTTP requests use virtual threads. Packaged desktop launchers and Maven `spring-boot:run` enable Java 25 compact object headers to reduce object memory overhead; JAR launches enable them with the flag shown above. RAM extraction keeps its bounded worker pools and single-refresh coordination.
 
 ## Use the app
 
