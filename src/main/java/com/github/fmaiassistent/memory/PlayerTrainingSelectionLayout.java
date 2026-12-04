@@ -27,6 +27,15 @@ public record PlayerTrainingSelectionLayout(long positionRolesRva, long attribut
 
     public static PlayerTrainingSelectionLayout forModule(String profile) {
         if (NativeModuleProfile.FM27_SHA256.equals(profile)) return current();
+        if (NativeModuleProfile.STEAM_26797085_SHA256.equals(profile)) {
+            return new PlayerTrainingSelectionLayout(NativeModuleProfile.fitnessRva(profile, 0x5708BB8),
+                    NativeModuleProfile.fitnessRva(profile, 0x5708A48), NativeModuleProfile.fitnessRva(profile, 0x5708A50),
+                    0x150, 0x148, 0x17, 0x264, 0x273, java.util.List.of(
+                    new CodeAnchor(0x166A4C0, 694, "242c28b00f6031b96c7c24530fae154e7542e85f6a1a72c512867f6570be79fb"),
+                    new CodeAnchor(0x1673530, 1097, "1a336e6e4a135bc5cddf92e272022cdf49dfcdf63229fd7c6f08aa9111917346"),
+                    new CodeAnchor(0x75640, 1323, "0450866bab1f252c62048e11745cc6fdacac3e45ee6ee73705f5278145329014"),
+                    new CodeAnchor(0x4847BF0, 1132, "78909b7dab8917303f1f5345680922166029ecd7b0e6e02122fd9183323aa944")));
+        }
         if (!NativeModuleProfile.STEAM_26620374_SHA256.equals(profile))
             throw new IllegalArgumentException("Training role selection is not verified for this FM27 image");
         return new PlayerTrainingSelectionLayout(NativeModuleProfile.fitnessRva(profile, 0x5708BB8),

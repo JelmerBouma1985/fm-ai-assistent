@@ -27,6 +27,8 @@ public final class PlayerTrainingSelectionReader {
     PlayerTrainingSelectionReader(PlayerTrainingSelectionLayout layout, String profile) {
         this.layout = layout;
         this.updatedRoles = com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26620374_SHA256.equals(profile);
+        // 26797085's default-role selector uses the legacy weighted attribute tables
+        // and partner-position rules (1673530 -> 166A4C0 -> 75640 -> 4847BF0).
         this.classifiers = updatedRoles ? UPDATED_CLASSIFIERS : LEGACY_CLASSIFIERS;
     }
 
@@ -140,7 +142,7 @@ public final class PlayerTrainingSelectionReader {
         if (score == 0) return ca & 255;
         if (cached == 0) return score & 255;
         if (originalFamiliarity <= 14 && cached > score) {
-            int divisor = (int) (Math.max(0f, 1f - score / (float) cached) * 800f) + 2;
+            int divisor = (int) (Math.max(0f, 1f - score / (float) cached) * 800f / 100f) + 2;
             score += (cached - score) / (divisor & 255);
         }
         int adjusted = score == cached ? ca : (int) (ca * Math.min(1f, score / (float) cached));
