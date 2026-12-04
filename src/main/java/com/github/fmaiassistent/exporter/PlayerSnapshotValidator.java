@@ -499,7 +499,7 @@ public final class PlayerSnapshotValidator {
             }
             checkRange(row, "ca", 1, 200, identity, "Player");
             checkRange(row, "pa", 1, 200, identity, "Player");
-            checkRange(row, "age", 14, 60, identity, "Player");
+            checkRange(row, "age", 12, 60, identity, "Player");
             checkRange(row, "height_cm", 130, 230, identity, "Player");
             checkRange(row, "condition", 0, 10000, identity, "Player");
             checkRange(row, "sharpness", 0, 10000, identity, "Player");

@@ -1,6 +1,8 @@
 package com.github.fmaiassistent.exporter;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.util.HashMap;
@@ -71,6 +73,29 @@ class PlayerSnapshotValidatorTest {
         assertThatThrownBy(() -> PlayerSnapshotValidator.validate(List.of(row), 1, "2026-09-01"))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("age=200");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {12, 13, 14, 60})
+    void acceptsPlayerAgeWithinSupportedRange(int age) {
+        Map<String, Object> row = validRow();
+        row.put("age", age);
+        row.put("date_of_birth", (2026 - age) + "-04-10");
+
+        assertThatNoException().isThrownBy(() ->
+                PlayerSnapshotValidator.validate(List.of(row), 1, "2026-09-01"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {11, 61})
+    void rejectsPlayerAgeOutsideSupportedRange(int age) {
+        Map<String, Object> row = validRow();
+        row.put("age", age);
+        row.put("date_of_birth", (2026 - age) + "-04-10");
+
+        assertThatThrownBy(() -> PlayerSnapshotValidator.validate(List.of(row), 1, "2026-09-01"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("age=" + age);
     }
 
     @Test
