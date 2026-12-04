@@ -171,6 +171,13 @@ launches the helper and verifies its handshake before desktop shutdown. The
 helper waits for the exact JVM/launcher PIDs plus start times and requires a
 clean-shutdown marker. It never kills stuck/unrelated processes. A per-install
 lock prevents concurrent swaps; bounded retries handle sharing violations.
+On Windows, the default browser is opened with the user home as its working
+directory so it cannot retain an inherited installation-directory lock. For
+older installed builds, close the app and fully exit the browser, then start
+the browser independently from the Start menu before reopening the app and
+retrying an update that failed to rename the installation folder. The installed
+build owns the updater and browser launch; a fix in the downloaded release
+cannot change that earlier handoff.
 The transaction records the running server's actual port and bind address.
 After the old processes exit, the helper waits for that port to be free before
 backing up or replacing files. The new app starts on the same port; updater

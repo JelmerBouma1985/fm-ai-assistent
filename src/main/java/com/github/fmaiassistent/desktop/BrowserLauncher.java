@@ -6,7 +6,14 @@ import org.slf4j.LoggerFactory;
 import java.awt.Desktop;
 import java.awt.AWTError;
 import java.net.URI;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.sun.jna.Native;
+import com.sun.jna.Pointer;
+import com.sun.jna.Platform;
+import com.sun.jna.win32.StdCallLibrary;
+import com.sun.jna.win32.W32APIOptions;
 
 final class BrowserLauncher {
     private static final Logger log = LoggerFactory.getLogger(BrowserLauncher.class);
@@ -39,6 +46,11 @@ final class BrowserLauncher {
     }
 
     private static void browseWithDesktop(URI uri) throws Exception {
+        if (Platform.isWindows()) {
+            browseWithWindowsShell(uri, Path.of(System.getProperty("user.home")).toAbsolutePath(),
+                    Native.load("shell32", WindowsShell.class, W32APIOptions.UNICODE_OPTIONS));
+            return;
+        }
         if (!Desktop.isDesktopSupported()) {
             throw new UnsupportedOperationException("Java Desktop integration is unavailable");
         }
@@ -47,6 +59,19 @@ final class BrowserLauncher {
             throw new UnsupportedOperationException("The BROWSE desktop action is unavailable");
         }
         desktop.browse(uri);
+    }
+
+    static void browseWithWindowsShell(URI uri, Path workingDirectory, WindowsShell shell) throws IOException {
+        // Desktop.browse inherits the app-image working directory. A newly started
+        // browser can retain it after app shutdown, preventing Windows updater renames.
+        Pointer result = shell.ShellExecuteW(null, "open", uri.toASCIIString(), null,
+                workingDirectory.toString(), 1);
+        long code = Pointer.nativeValue(result);
+        if (code <= 32) throw new IOException("Windows could not open the default browser (ShellExecute error " + code + ")");
+    }
+
+    public interface WindowsShell extends StdCallLibrary {
+        Pointer ShellExecuteW(Pointer window, String operation, String file, String parameters, String directory, int show);
     }
 
     private static String message(Throwable throwable) {
