@@ -18,6 +18,8 @@ public final class NativeModuleProfile {
     /** Steam build 26577676; RTTI roots retain the 27.0.1 addresses. */
     public static final String STEAM_26577676_SHA256 = "8c6971ce0b1c8afe6529ea3f46205a5175aea988a97d7421a980da42e23fe340";
     public static final String STEAM_26620374_SHA256 = "d12202dd01c3911d4c4e55e778f37b2251ffb10f9cf8cecc3b9ec08ece622c6b";
+    /** Steam build 26797085; core roots verified against the installed image and loaded save. */
+    public static final String STEAM_26797085_SHA256 = "4781439443abfb4b8197de03f1bed5b76063c862d014cfe01c5f54d83c9875ee";
     public static final String UPDATED_SHA256 = "252ff8fb5b7a4a5a5464db6ba632e309eef9b6e65ffa992ae20575a189e66c6a";
     /** Xbox / PC Game Pass image (Microsoft Store package of Football Manager 27). */
     public static final String GAME_PASS_SHA256 = "c0a4466f8183a999917de285d47ec19f12b746e29417e402ef55ff927b927df5";
@@ -26,7 +28,77 @@ public final class NativeModuleProfile {
     private static final Map<String, Long> MODULE_BYTES = Map.of(
             FM27_SHA256, 433_986_560L, UPDATED_SHA256, 404_308_480L, GAME_PASS_SHA256, 391_445_504L,
             FM27_2701_SHA256, 398_661_632L, STEAM_26577676_SHA256, 408_383_448L,
-            STEAM_26620374_SHA256, 410_993_112L, GAME_PASS_2524_SHA256, 395_449_344L);
+            STEAM_26620374_SHA256, 410_993_112L, GAME_PASS_2524_SHA256, 395_449_344L,
+            STEAM_26797085_SHA256, 406_938_072L);
+
+    /** RTTI class/this-offset matches and live registry, date, manager and rule-version roots.
+     * Medical/training roots are independently relocated; arithmetic is checked against native emulation. */
+    private static final Map<Integer, Integer> STEAM_26797085_RVAS = Map.ofEntries(
+            Map.entry(0x3019A0, 0x31E810),
+            Map.entry(0x301BD0, 0x31EA40),
+            Map.entry(0xF47D90, 0xFA5560),
+            Map.entry(0xF4A0F0, 0xFA78C0),
+            Map.entry(0x4AFB6D8, 0x4C58A78),
+            Map.entry(0x4AFC130, 0x4C594D0),
+            Map.entry(0x4AFC134, 0x4C594D4),
+            Map.entry(0x4AFEC20, 0x4C5BFE0),
+            Map.entry(0x4AFFF50, 0x4C5D400),
+            Map.entry(0x4B01814, 0x4C5ECE4),
+            Map.entry(0x4C8C3A4, 0x4DE7E80),
+            Map.entry(0x4D2A24C, 0x4E8C3DC),
+            Map.entry(0x4D2E314, 0x4E90488),
+            Map.entry(0x4D34208, 0x4E964A0),
+            Map.entry(0x4D36ACC, 0x4E90B7C),
+            Map.entry(0x4EBD048, 0x50321B8),
+            Map.entry(0x4EBD1BC, 0x503232C),
+            Map.entry(0x4EBD42C, 0x503259C),
+            Map.entry(0x4EBD504, 0x5032674),
+            Map.entry(0x4ED8A58, 0x504D788),
+            Map.entry(0x4FBB698, 0x512ADA8),
+            Map.entry(0x4FBB700, 0x512AE10),
+            Map.entry(0x5131588, 0x52A3528),
+            Map.entry(0x56F23B0, 0x586BEE8),
+            Map.entry(0x56F5D08, 0x586F868),
+            Map.entry(0x56F5DE0, 0x586F940),
+            Map.entry(0x56FF311, 0x5879199),
+            Map.entry(0x56FF347, 0x58791CF),
+            Map.entry(0x5703710, 0x587B7F8),
+            Map.entry(0x5703DE0, 0x587BEC8),
+            Map.entry(0x5708A48, 0x58828E8),
+            Map.entry(0x5708A50, 0x58828F0),
+            Map.entry(0x5708BB8, 0x5882A58),
+            Map.entry(0x5709280, 0x5883120),
+            Map.entry(0x4B00AE8, 0x4C5DFB8),
+            Map.entry(0x4B01058, 0x4C5E528),
+            Map.entry(0x4C8C898, 0x4DFF338),
+            Map.entry(0x4CB2718, 0x4DF6298),
+            Map.entry(0x4CC08D8, 0x4E21778),
+            Map.entry(0x4CDA1F8, 0x4E3C1C8),
+            Map.entry(0x4CDFAD8, 0x4E41B88),
+            Map.entry(0x4CE1108, 0x4E42F38),
+            Map.entry(0x4CEC0B8, 0x4E4E018),
+            Map.entry(0x4CF07F8, 0x4E52768),
+            Map.entry(0x4CF0CC8, 0x4E52C38),
+            Map.entry(0x4CF6078, 0x4E57FE8),
+            Map.entry(0x4D8BE78, 0x4EECF78),
+            Map.entry(0x4DC2288, 0x4F23188),
+            Map.entry(0x4DC91F8, 0x4F2A0F8),
+            Map.entry(0x4E195B8, 0x4F82608),
+            Map.entry(0x4F392E8, 0x50B7438),
+            Map.entry(0x4F53F28, 0x50D20A8),
+            Map.entry(0x4F65538, 0x5085808),
+            Map.entry(0x4F75F38, 0x50EB028),
+            Map.entry(0x56AD378, 0x58268E0),
+            Map.entry(0x56C212A, 0x583BAAA),
+            Map.entry(0x56F2EF0, 0x586CA40),
+            Map.entry(0x56F32C8, 0x586CE18),
+            Map.entry(0x57035E8, 0x587B6D0),
+            Map.entry(0x57036D0, 0x587B7B8),
+            Map.entry(0x57036E0, 0x587B7C8),
+            Map.entry(0x57036E8, 0x587B7D0),
+            Map.entry(0x5703730, 0x587B818),
+            Map.entry(0x5703738, 0x587B820),
+            Map.entry(0x5703768, 0x587B850));
 
     /** Steam 26620374: live RTTI class/this-offset matches and validated registry/global roots. */
     private static final Map<Integer, Integer> STEAM_26620374_RVAS = Map.ofEntries(
@@ -212,7 +284,8 @@ public final class NativeModuleProfile {
 
     /** Medical/training arithmetic is verified only for these exact executable images. */
     public static boolean supportsFitness(String profile) {
-        return FM27_SHA256.equals(profile) || STEAM_26620374_SHA256.equals(profile);
+        return FM27_SHA256.equals(profile) || STEAM_26620374_SHA256.equals(profile)
+                || STEAM_26797085_SHA256.equals(profile);
     }
 
     public static int fitnessRva(String profile, int legacyRva) {
@@ -227,12 +300,13 @@ public final class NativeModuleProfile {
     /** Every verified image, for persisted-row queries and layout checks that accept any of them. */
     public static List<String> supportedProfiles() {
         return List.of(FM27_SHA256, UPDATED_SHA256, GAME_PASS_SHA256, FM27_2701_SHA256,
-                STEAM_26577676_SHA256, STEAM_26620374_SHA256, GAME_PASS_2524_SHA256);
+                STEAM_26577676_SHA256, STEAM_26620374_SHA256, GAME_PASS_2524_SHA256, STEAM_26797085_SHA256);
     }
 
     /** Whether a legacy root has a verified location in the given image. */
     public static boolean mapsRva(String profile, int legacyRva) {
         if (!supported(profile)) return false;
+        if (STEAM_26797085_SHA256.equals(profile)) return STEAM_26797085_RVAS.containsKey(legacyRva);
         if (STEAM_26620374_SHA256.equals(profile)) return STEAM_26620374_RVAS.containsKey(legacyRva);
         if (GAME_PASS_2524_SHA256.equals(profile)) return GAME_PASS_2524_RVAS.containsKey(legacyRva);
         if (uses2701Roots(profile)) return FM27_2701_RVAS.containsKey(legacyRva);
@@ -241,10 +315,16 @@ public final class NativeModuleProfile {
 
     /** Verified absolute-image RVAs. The Steam update moved them by two pages in native build 2493426;
      * images that are not a constant shift of a Steam image (both Game Pass images, Steam 27.0.1
-     * and 26620374) use explicit per-image root tables. Record-relative offsets and persisted
+     * and the Steam builds from 26620374 onward) use explicit per-image root tables. Record-relative offsets and persisted
      * scalar payloads are shared by all images. */
     public static int rva(String profile, int legacyRva) {
         if (!supported(profile)) throw new IllegalArgumentException("Unsupported FM27 module profile");
+        if (STEAM_26797085_SHA256.equals(profile)) {
+            Integer mapped = STEAM_26797085_RVAS.get(legacyRva);
+            if (mapped == null) throw new IllegalArgumentException("FM27 root 0x" + Integer.toHexString(legacyRva)
+                    + " is not verified for Steam build 26797085");
+            return mapped;
+        }
         if (STEAM_26620374_SHA256.equals(profile)) {
             Integer mapped = STEAM_26620374_RVAS.get(legacyRva);
             if (mapped == null) throw new IllegalArgumentException("FM27 root 0x" + Integer.toHexString(legacyRva)
