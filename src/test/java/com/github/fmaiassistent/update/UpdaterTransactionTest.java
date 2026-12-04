@@ -192,6 +192,17 @@ class UpdaterTransactionTest {
         assertEquals("2.1.0", ImageFiles.metadata(install).getProperty("version"));
         assertTrue(Files.exists(install.resolve(".updater-data-review")));
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"postgresql-14", "postgresql-19"})
+    void aRunningPostgresClusterPreventsBackupAndInstallation(String clusterDirectory) throws Exception {
+        Files.createFile(tx.resolve("clean-shutdown"));
+        Path cluster = Files.createDirectories(home.resolve(".fm-ai-assistent").resolve(clusterDirectory));
+        Files.writeString(cluster.resolve("postmaster.pid"), "12345\n");
+        var failure = assertThrows(IOException.class, () -> transaction().execute());
+        assertTrue(failure.getMessage().contains("PostgreSQL has not stopped"));
+        assertFalse(Files.exists(tx.resolve("data-backup")));
+        assertEquals("2.1.0", ImageFiles.metadata(install).getProperty("version"));
+    }
     @Test void realChildAcknowledgesHealthAndCommits() throws Exception {
         Files.createFile(tx.resolve("clean-shutdown"));
         var child = new java.util.concurrent.atomic.AtomicReference<Process>();

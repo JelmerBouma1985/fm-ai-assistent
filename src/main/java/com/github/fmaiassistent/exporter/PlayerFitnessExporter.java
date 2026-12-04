@@ -12,10 +12,21 @@ final class PlayerFitnessExporter {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(PlayerFitnessExporter.class);
     private static final List<String> CALCULATED_FIELDS = List.of(
             "match_load", "training_load", "injury_susceptibility", "overall_risk");
+    private static final List<String> INPUT_FIELDS = List.of("record", "condition", "sharpness", "fatigue");
+    private static final SnapshotRow.Schema FITNESS_SCHEMA = new SnapshotRow.Schema(INPUT_FIELDS,
+            CALCULATED_FIELDS.toArray(String[]::new));
+    private static final int MAX_WORKERS = 4;
+    private static final int MIN_PARALLEL_ROWS = 4096;
+    private static final int MAX_PAGES_PER_WORKER = 8192;
     private PlayerFitnessExporter() { }
 
     static void capture(ProcessMemoryReader reader, Long moduleBase, List<Map<String, Object>> rows,
             LocalDate gameDate) throws IOException {
+        capture(reader, moduleBase, rows, gameDate, null, 1);
+    }
+
+    static void capture(ProcessMemoryReader reader, Long moduleBase, List<Map<String, Object>> rows,
+            LocalDate gameDate, PeopleExporter.ReaderFactory readers, int workers) throws IOException {
         if (!reader.platform().supportsGameMemory() || rows.isEmpty()) return;
         long resolvedBase;
         try {
@@ -30,6 +41,7 @@ final class PlayerFitnessExporter {
         var identity = com.github.fmaiassistent.memory.PersonIdentityLayout.current();
         var identities = new java.util.ArrayList<byte[]>(rows.size());
         for (var row : rows) {
+            if (Thread.currentThread().isInterrupted()) throw new IOException("Fitness capture interrupted");
             long person = Long.decode(String.valueOf(row.get("record")));
             if (!(row.get("index") instanceof Number index) || !(row.get("unique_id") instanceof Number uid))
                 throw new PlayerSnapshotValidator.PersonIdentityChangedException("Player fitness identity is absent");
@@ -44,9 +56,11 @@ final class PlayerFitnessExporter {
                 log.warn("FM fitness calculations are unavailable: the loaded game image has no verified medical/training layout");
                 return;
             }
-            try (var cached = new com.github.fmaiassistent.memory.PagedSnapshotMemoryReader(reader, 8192)) {
-                captureRows(cached, resolvedBase, rows, gameDate, profile);
-            }
+            if (readers != null && workers > 1 && rows.size() >= MIN_PARALLEL_ROWS)
+                captureParallelRows(readers, reader.pid(), resolvedBase, rows, gameDate, profile, workers);
+            else try (var cached = new com.github.fmaiassistent.memory.PagedSnapshotMemoryReader(reader, MAX_PAGES_PER_WORKER)) {
+                    captureRows(cached, resolvedBase, rows, gameDate, profile);
+                }
         } catch (PlayerSnapshotValidator.PersonIdentityChangedException changed) {
             throw changed;
         } catch (IOException | RuntimeException unavailable) {
@@ -74,20 +88,27 @@ final class PlayerFitnessExporter {
 
     private static void captureRows(ProcessMemoryReader reader, long moduleBase,
             List<Map<String, Object>> rows, LocalDate gameDate, String profile) throws IOException {
+        var failures = new HashMap<String, Integer>();
+        captureRows(reader, moduleBase, rows, gameDate, profile, failures);
+        reportFailures(failures);
+    }
+
+    private static void captureRows(ProcessMemoryReader reader, long moduleBase,
+            List<Map<String, Object>> rows, LocalDate gameDate, String profile, Map<String, Integer> failures) throws IOException {
         var categoriesLayout = com.github.fmaiassistent.memory.PlayerInjuryRiskLayout.TrainingCategories.forModule(profile);
         var matchLoads = new PlayerMatchLoadReader(com.github.fmaiassistent.memory.PlayerMatchLoadLayout.forModule(profile));
         var trainingLoads = new PlayerTrainingLoadReader(
                 com.github.fmaiassistent.memory.PlayerTrainingLoadLayout.forModule(profile), categoriesLayout);
         var injuryRisk = new PlayerInjuryRiskReader(com.github.fmaiassistent.memory.PlayerInjuryRiskLayout.current(),
                 com.github.fmaiassistent.memory.PlayerInjuryRiskLayout.Calculation.forModule(profile), categoriesLayout,
-                com.github.fmaiassistent.memory.PlayerMedicalAssessmentLayout.forModule(profile));
+                com.github.fmaiassistent.memory.PlayerMedicalAssessmentLayout.forModule(profile), true);
         var trainingSelection = new PlayerTrainingSelectionReader(
                 com.github.fmaiassistent.memory.PlayerTrainingSelectionLayout.forModule(profile), profile);
         var medicalStaff = new PlayerMedicalStaffReader(com.github.fmaiassistent.memory.PlayerMedicalStaffLayout.forModule(profile));
         var displacements = new HashMap<Long, Integer>();
-        var failures = new HashMap<String, Integer>();
         for (var row : rows) for (String field : CALCULATED_FIELDS) row.put(field, null);
         for (var row : rows) {
+            if (Thread.currentThread().isInterrupted()) throw new IOException("Fitness capture interrupted");
             long person = Long.decode(String.valueOf(row.get("record")));
             Long playerAddress = optionalCalculation("player context", failures, () -> {
                 long vtable = reader.readU64(person);
@@ -147,7 +168,61 @@ final class PlayerFitnessExporter {
             });
             row.put("overall_risk", overallLabel);
         }
+    }
+
+    private static void reportFailures(Map<String, Integer> failures) {
         if (!failures.isEmpty()) log.warn("FM calculated fitness incomplete: {}; affected player fields are empty and data loading will continue", failures);
+    }
+
+    static void captureParallelRows(PeopleExporter.ReaderFactory readers, int pid, long moduleBase,
+            List<Map<String, Object>> rows, LocalDate gameDate, String profile, int requestedWorkers) throws IOException {
+        int workers = Math.min(Math.min(MAX_WORKERS, Math.max(1, requestedWorkers)), rows.size());
+        if (workers == 0) return;
+        var staged = new java.util.ArrayList<Map<String, Object>>(rows.size());
+        for (var row : rows) {
+            if (Thread.currentThread().isInterrupted()) throw new IOException("Fitness capture interrupted");
+            Map<String, Object> pending = new SnapshotRow(FITNESS_SCHEMA);
+            for (String field : INPUT_FIELDS) pending.put(field, row.get(field));
+            staged.add(pending);
+        }
+        var failures = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(workers,
+                Thread.ofPlatform().daemon(true).name("fm-fitness-", 0).factory());
+        var tasks = new java.util.ArrayList<java.util.concurrent.Future<?>>(workers);
+        try {
+            int chunk = (rows.size() + workers - 1) / workers;
+            for (int first = 0; first < rows.size(); first += chunk) {
+                var part = staged.subList(first, Math.min(rows.size(), first + chunk));
+                tasks.add(pool.submit(() -> {
+                    try (var nativeReader = readers.open(pid);
+                         var cached = new com.github.fmaiassistent.memory.PagedSnapshotMemoryReader(nativeReader, MAX_PAGES_PER_WORKER)) {
+                        captureRows(cached, moduleBase, part, gameDate, profile, failures);
+                    }
+                    return null;
+                }));
+            }
+            for (var task : tasks) task.get();
+            for (int i = 0; i < rows.size(); i++) for (String field : CALCULATED_FIELDS)
+                rows.get(i).put(field, staged.get(i).get(field));
+            reportFailures(failures);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Fitness capture interrupted", interrupted);
+        } catch (java.util.concurrent.ExecutionException failed) {
+            if (failed.getCause() instanceof IOException io) throw io;
+            if (failed.getCause() instanceof RuntimeException runtime) throw runtime;
+            if (failed.getCause() instanceof Error error) throw error;
+            throw new IOException("Fitness worker failed", failed.getCause());
+        } finally {
+            tasks.forEach(task -> task.cancel(true));
+            pool.shutdownNow();
+            boolean interrupted = Thread.interrupted();
+            try {
+                if (!pool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS))
+                    log.warn("Fitness workers are still stopping; their private results will not be published");
+            } catch (InterruptedException stopped) { interrupted = true; }
+            finally { if (interrupted) Thread.currentThread().interrupt(); }
+        }
     }
 
     private static <T> T optionalCalculation(String field, Map<String, Integer> failures, Calculation<T> calculation)

@@ -1,6 +1,8 @@
 # Release Notes
 
-## 2.1.1
+## 2.2.0
+- Performance improvements on loading data
 
-### Features
-- Support for steam build 26797085
+### Bug fixes
+- Fix database issues with some local jvm languages
+- Accept players from the age of 12 instead of 14

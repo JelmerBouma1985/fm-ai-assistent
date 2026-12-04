@@ -234,9 +234,10 @@ public final class ContractExporter {
     private List<ContractSnapshot> readPerson(long person, long expectedUid) throws IOException {
         PlayerSnapshotValidator.validateContractLayout(layout);
         var l = layout.links();
-        if (reader.readU32(person + l.uid()) != expectedUid) throw new IOException("Player identity changed during contract capture");
-        long primary = reader.readU64(person + l.primary());
-        long additional = reader.readU64(person + l.additional());
+        var before = personLinks(person);
+        if (before.uid() != expectedUid) throw new IOException("Player identity changed during contract capture");
+        long primary = before.primary();
+        long additional = before.additional();
         byte[] slots = additional == 0 ? new byte[0] : bytes(additional, l.additionalSlots() * Long.BYTES);
         List<ContractSnapshot> contracts = new ArrayList<>();
         if (primary != 0) contracts.add(readContract(primary, person, expectedUid, -1));
@@ -244,13 +245,24 @@ public final class ContractExporter {
             long address = buffer(slots).getLong(i * Long.BYTES);
             if (address != 0) contracts.add(readContract(address, person, expectedUid, i));
         }
-        if (reader.readU32(person + l.uid()) != expectedUid || reader.readU64(person + l.primary()) != primary
-                || reader.readU64(person + l.additional()) != additional
+        // A separate window performs a fresh read; do not reuse the payload for this guard.
+        if (!personLinks(person).equals(before)
                 || additional != 0 && !Arrays.equals(slots, bytes(additional, slots.length))) {
             throw new IOException("Player contract links changed during capture");
         }
         PlayerSnapshotValidator.validateContracts(contracts, expectedUid);
         return List.copyOf(contracts);
+    }
+
+    private record PersonLinks(long uid, long primary, long additional) { }
+
+    private PersonLinks personLinks(long person) throws IOException {
+        var l = layout.links();
+        int first = Math.min(l.uid(), Math.min(l.primary(), l.additional()));
+        int end = Math.max(l.uid() + Integer.BYTES, Math.max(l.primary(), l.additional()) + Long.BYTES);
+        var payload = new com.github.fmaiassistent.memory.RecordSnapshotMemoryReader(reader, person + first, end - first);
+        return new PersonLinks(payload.readU32(person + l.uid()), payload.readU64(person + l.primary()),
+                payload.readU64(person + l.additional()));
     }
 
     private ContractSnapshot readContract(long address, long person, long uid, int slot) throws IOException {

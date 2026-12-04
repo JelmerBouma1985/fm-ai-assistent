@@ -20,6 +20,8 @@ It reads your loaded FM27 save directly from memory so you can:
 
 Your FM data and tactic file are processed locally. AI chats send messages and enabled context to the selected provider. OpenRouter optionally uses an API key held only in backend session memory.
 
+The app starts its own embedded PostgreSQL database automatically and reopens it on each launch. Data lives in `~/.fm-ai-assistent/postgresql-19/`, alongside the other app files. No PostgreSQL installation is needed. The switch from H2 starts with an empty snapshot; the old H2 database files in `~/.fm-ai-assistent/` are deleted automatically after the first successful startup with embedded PostgreSQL. Load your FM data again after upgrading. See [database storage and configuration](docs/embedded-postgresql.md).
+
 The assistant can also diagnose tactic-specific squad depth, compare finalists, find replacements,
 model incoming and outgoing moves, and retain verified recruitment evidence between RAM refreshes.
 
@@ -67,10 +69,12 @@ chmod +x fm-ai-assistent
 Install Java 25 or newer, download the JAR, and run:
 
 ```bash
-java -jar fm-ai-assistent.jar
+java -XX:+UseCompactObjectHeaders -jar fm-ai-assistent.jar
 ```
 
 The application is available at [http://127.0.0.1:8080](http://127.0.0.1:8080). The desktop application normally opens this page automatically.
+
+Spring-managed tasks and HTTP requests use virtual threads. Packaged desktop launchers and Maven `spring-boot:run` enable Java 25 compact object headers to reduce object memory overhead; JAR launches enable them with the flag shown above. RAM extraction keeps its bounded worker pools and single-refresh coordination.
 
 ## Use the app
 
@@ -90,7 +94,11 @@ Detailed contracts/future transfers, award and contract competition names, nativ
 
 For agent-driven staff recruitment, call `fm27_get_staff_coaching_roles` to discover the supported assignment keys and formula, then pass `coachingRole` and `minimumCoachingStars` to `fm27_find_staff`. Use `fm27_get_staff_details` with the returned FM Unique ID to compare the complete attribute and role-rating breakdown.
 
-Select **Load data** again after opening another save, changing clubs or advancing to data you want the app to refresh. Player, staff, club and competition data is extracted from RAM concurrently and written with bounded database batches; the completed results are committed as one atomic local snapshot, so a failed reader or database write leaves the previous snapshot available.
+Select **Load data** again after opening another save, changing clubs or advancing to data you want the app to refresh. Player, staff, club and competition data is extracted from RAM concurrently and written with streaming PostgreSQL bulk inserts and bounded database batches; the completed results are committed as one atomic local snapshot, so a failed reader or database write leaves the previous snapshot available.
+
+RAM extraction uses bounded per-person payload windows on both Windows and Linux, with narrow reads as a fallback when surrounding memory is inaccessible. Compact player/staff rows reduce temporary heap usage, page-number cache keys reduce hash collisions, and fixture scanning compares native team addresses without boxing them. Windows readers also reuse native read bookkeeping. Readers remain confined to their extraction worker; identity, registry and game-date checks still use fresh reads. These optimizations require no setting changes and preserve the existing exported fields and optional-data warnings. See [measurements and verification](docs/ram-extraction-performance.md).
+
+PostgreSQL replaces snapshot tables with one transactional `TRUNCATE`, then writes JDBC batches with the driver's batch-insert optimization enabled. Tactics, recruitment notes and role-catalogue tables are preserved. Reads can wait during the database replacement; a failed transaction restores the previous snapshot.
 
 ![Player database after loading Football Manager 2027 data](screenshots/players_tab.png)
 

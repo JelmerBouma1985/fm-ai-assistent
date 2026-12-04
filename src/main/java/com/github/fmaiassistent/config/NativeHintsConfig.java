@@ -65,6 +65,7 @@ public class NativeHintsConfig {
                     MemberCategory.INVOKE_DECLARED_CONSTRUCTORS);
 
             hints.resources().registerPattern("db/changelog/**");
+            hints.resources().registerPattern("postgres-*.txz");
         }
 
         private static void registerFields(RuntimeHints hints, Class<?> type) {

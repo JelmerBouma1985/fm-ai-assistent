@@ -141,6 +141,7 @@ public class FixtureExporter {
             LocalDate earliest,
             LocalDate latest,
             Map<FixtureKey, Map<String, Object>> fixtures) throws IOException {
+        long[] managedAddresses = managedTeams.keySet().stream().mapToLong(Long::longValue).toArray();
         long cursor = region.start();
         while (cursor < region.end()) {
             if (Thread.currentThread().isInterrupted()) throw new IOException("Fixture extraction interrupted");
@@ -156,7 +157,14 @@ public class FixtureExporter {
             for (int offset = aligned; offset + MATCH_RECORD_BYTES <= length; offset += Long.BYTES) {
                 long firstTeamAddress = buffer.getLong(offset);
                 long secondTeamAddress = buffer.getLong(offset + SECOND_TEAM_REL);
-                if (!managedTeams.containsKey(firstTeamAddress) && !managedTeams.containsKey(secondTeamAddress)) {
+                boolean managed = false;
+                for (long candidate : managedAddresses) {
+                    if (candidate == firstTeamAddress || candidate == secondTeamAddress) {
+                        managed = true;
+                        break;
+                    }
+                }
+                if (!managed) {
                     continue;
                 }
                 TeamInfo firstTeam = teams.get(firstTeamAddress);

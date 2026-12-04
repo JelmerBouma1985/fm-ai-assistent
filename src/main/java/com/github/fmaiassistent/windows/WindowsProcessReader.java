@@ -39,6 +39,8 @@ public final class WindowsProcessReader implements ProcessMemoryReader {
     private final int pid;
     private final Pointer process;
     private Memory reusableBuffer = new Memory(Long.BYTES);
+    private final LongByReference bytesRead = new LongByReference();
+    private boolean closed;
 
     public WindowsProcessReader(int pid) throws IOException {
         if (Native.POINTER_SIZE != Long.BYTES) {
@@ -89,19 +91,24 @@ public final class WindowsProcessReader implements ProcessMemoryReader {
 
     @Override
     public void readInto(long address, byte[] target, int offset, int length) throws IOException {
+        if (closed) throw new IOException("Process reader is closed");
         ProcessMemoryReader.validateRead(address, target, offset, length);
         if (length == 0) {
             return;
         }
         Memory buffer = memory(length);
-        LongByReference bytesRead = new LongByReference();
-        boolean success = Kernel32.INSTANCE.ReadProcessMemory(
-                process, Pointer.createConstant(address), buffer, length, bytesRead);
-        if (!success || bytesRead.getValue() != length) {
-            throw win32Error("ReadProcessMemory failed at 0x" + Long.toHexString(address)
-                    + " (requested " + length + ", read " + bytesRead.getValue() + ")");
+        try {
+            bytesRead.setValue(0);
+            boolean success = Kernel32.INSTANCE.ReadProcessMemory(
+                    process, Pointer.createConstant(address), buffer, length, bytesRead);
+            if (!success || bytesRead.getValue() != length) {
+                throw win32Error("ReadProcessMemory failed at 0x" + Long.toHexString(address)
+                        + " (requested " + length + ", read " + bytesRead.getValue() + ")");
+            }
+            buffer.read(0, target, offset, length);
+        } finally {
+            if (length > MAX_REUSABLE_BUFFER) buffer.close();
         }
-        buffer.read(0, target, offset, length);
     }
 
     private Memory memory(int length) {
@@ -117,6 +124,7 @@ public final class WindowsProcessReader implements ProcessMemoryReader {
 
     @Override
     public List<MemoryRegion> maps() throws IOException {
+        if (closed) throw new IOException("Process reader is closed");
         List<ModuleRange> modules = modules();
         List<MemoryRegion> regions = new ArrayList<>();
         long address = 0;
@@ -195,12 +203,15 @@ public final class WindowsProcessReader implements ProcessMemoryReader {
 
     @Override
     public void close() throws IOException {
+        if (closed) return;
+        closed = true;
         try {
             if (!Kernel32.INSTANCE.CloseHandle(process)) {
                 throw win32Error("CloseHandle failed for PID " + pid);
             }
         } finally {
             reusableBuffer.close();
+            ((Memory) bytesRead.getPointer()).close();
         }
     }
 

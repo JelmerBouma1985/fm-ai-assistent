@@ -42,12 +42,13 @@ public final class PagedSnapshotMemoryReader implements ProcessMemoryReader {
             long page = current & -((long) PAGE_BYTES);
             int inPage = (int) (current - page);
             int chunk = Math.min(PAGE_BYTES - inPage, length - copied);
-            byte[] bytes = pages.get(page);
+            long pageNumber = page / PAGE_BYTES;
+            byte[] bytes = pages.get(pageNumber);
             if (bytes == null) {
                 try {
                     bytes = delegate.readBytes(page, PAGE_BYTES);
                     if (bytes.length != PAGE_BYTES) throw new IOException("Incomplete snapshot page");
-                    pages.put(page, bytes);
+                    pages.put(pageNumber, bytes);
                 } catch (IOException exception) {
                     // A valid narrow read may sit beside inaccessible memory or a
                     // deliberately sparse fixture. Preserve the underlying reader's semantics.

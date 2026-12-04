@@ -107,8 +107,15 @@ public final class InstallationTransaction {
                 || !m.getProperty("game").equals(p.getProperty("game"))) throw new IOException("Transaction image identity mismatch");
     }
     private void backupData() throws IOException {
-        state("BACKING_UP_DATA");
         Path data = home.resolve(".fm-ai-assistent"), snapshot = directory.resolve("data-backup");
+        // Retained clusters from earlier major versions are included in the same backup.
+        try (var paths = Files.list(data)) {
+            for (Path path : paths.toList())
+                if (path.getFileName().toString().startsWith("postgresql-")
+                        && Files.exists(path.resolve("postmaster.pid")))
+                    throw new IOException("Embedded PostgreSQL has not stopped; refusing to back up a running database");
+        }
+        state("BACKING_UP_DATA");
         Files.createDirectory(snapshot);
         try (var paths = Files.list(data)) {
             for (Path path : paths.toList()) {

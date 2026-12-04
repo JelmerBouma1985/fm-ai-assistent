@@ -13,6 +13,7 @@ import jakarta.persistence.Table;
 
 import java.lang.reflect.Field;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 @Entity
@@ -90,7 +91,7 @@ public class ClubEntity {
         out.put("ID", id);
         out.put("COMPETITION_ID", competitionEntity == null ? null : competitionEntity.getId());
         for (String field : ClubExporter.FIELD_NAMES) {
-            out.put(toColumnName(field).toUpperCase(), getField(field));
+            out.put(toColumnName(field).toUpperCase(Locale.ROOT), getField(field));
         }
         return out;
     }

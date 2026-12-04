@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <changeSet id="035-postgresql-tactic-bytes" author="codex" dbms="postgresql">
+        <comment>Store tactic bytes directly rather than PostgreSQL large-object identifiers.</comment>
+        <sql>ALTER TABLE tactic_context ALTER COLUMN fmf_data TYPE BYTEA USING lo_get(fmf_data)</sql>
+        <rollback>
+            <sql>ALTER TABLE tactic_context ALTER COLUMN fmf_data TYPE OID USING lo_from_bytea(0, fmf_data)</sql>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

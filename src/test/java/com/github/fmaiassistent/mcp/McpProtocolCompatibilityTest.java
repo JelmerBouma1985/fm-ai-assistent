@@ -39,13 +39,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@com.github.fmaiassistent.config.EmbeddedPostgresTest
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
                 "app.codex.enabled=false",
                 "app.ai.antigravity.enabled=false",
-                "app.ai.copilot.enabled=false",
-                "spring.datasource.url=jdbc:h2:mem:mcp-protocol-test;DB_CLOSE_DELAY=-1"
+                "app.ai.copilot.enabled=false"
         })
 class McpProtocolCompatibilityTest {
     private final Set<String> clientSessions = java.util.concurrent.ConcurrentHashMap.newKeySet();

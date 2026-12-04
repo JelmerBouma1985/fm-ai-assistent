@@ -11,6 +11,46 @@ import static org.assertj.core.api.Assertions.*;
 
 /** Native typed owners plus retained production reader bytes; no live process is needed. */
 public class Fm27CapturedContractsTest {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"WINDOWS,false", "LINUX,false", "WINDOWS,true", "LINUX,true"})
+    void denseContractLinksUseTwoSeparateWindowsAndStillRejectChanges(ProcessMemoryReader.Platform platform, boolean changed) throws Exception {
+        var fixture = fixtures().get(0);
+        long person = fixture.path("person").asLong(), uid = fixture.path("uid").asLong();
+        var layout = ContractRecordLayout.current(); var links = layout.links();
+        int first = Math.min(links.uid(), Math.min(links.primary(), links.additional()));
+        int end = Math.max(links.uid() + 4, Math.max(links.primary(), links.additional()) + 8);
+        var dense = new HashMap<Long, Byte>();
+        Map<?, ?> captured = JsonMapper.builder().build().convertValue(fixture.path("memory"), Map.class);
+        for (var entry : captured.entrySet()) {
+            long address = Long.parseLong(entry.getKey().toString().split(":")[0]);
+            byte[] raw = HexFormat.of().parseHex(entry.getValue().toString());
+            for (int i = 0; i < raw.length; i++) dense.put(address + i, raw[i]);
+        }
+        for (long address = person + first; address < person + end; address++) dense.putIfAbsent(address, (byte) 0);
+        var windows = new java.util.concurrent.atomic.AtomicInteger();
+        var memory = new ProcessMemoryReader() {
+            public int pid() { return 1; }
+            public Platform platform() { return platform; }
+            public List<MemoryRegion> maps() { return List.of(); }
+            public void close() { }
+            public byte[] readBytes(long address, int count) throws IOException {
+                byte[] raw = new byte[count];
+                for (int i = 0; i < count; i++) {
+                    Byte value = dense.get(address + i);
+                    if (value == null) throw new IOException("Uncaptured byte");
+                    raw[i] = value;
+                }
+                if (address == person + first && count == end - first && windows.incrementAndGet() == 2 && changed)
+                    java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(links.primary() - first, 0);
+                return raw;
+            }
+        };
+        var decoder = new ContractExporter(memory, fixture.path("base").asLong(), layout);
+        if (changed) assertThatThrownBy(() -> decoder.read(person, uid)).isInstanceOf(IOException.class).hasMessageContaining("links changed");
+        else assertThat(decoder.read(person, uid)).isEqualTo(exporter(fixture, layout).read(person, uid));
+        assertThat(windows.get()).isEqualTo(2);
+    }
+
     @Test void allFourNativeTypesAndTheirTeamNamespacesSurviveTheFm27Profile() throws Exception {
         long[][] expected={{386,1688},{55,2000801215L},{215501,744},{12093983,1661}};
         String[][] kinds={{"FULL"},{"BASIC"},{"FULL","LOAN"},{"FULL","B_CLUB"}};

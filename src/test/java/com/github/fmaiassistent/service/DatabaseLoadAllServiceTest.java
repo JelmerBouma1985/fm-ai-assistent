@@ -9,7 +9,7 @@ import com.github.fmaiassistent.exporter.StaffExporter;
 import com.github.fmaiassistent.managedclub.ManagedClubContext;
 import com.github.fmaiassistent.managedclub.ManagedClubContextService;
 import com.github.fmaiassistent.repository.DatabaseService;
-import com.github.fmaiassistent.repository.LoadMetadataRepository;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -82,8 +82,8 @@ class DatabaseLoadAllServiceTest {
             fixture.service.loadAll(123, 1530, null);
             assertThat(phases).noneMatch(phase -> phase.contains(contracts) || phase.contains(awards) || phase.contains(finances));
         }
-        var saved = org.mockito.ArgumentCaptor.forClass(Iterable.class);
-        verify(fixture.metadata, org.mockito.Mockito.times(2)).saveAll(saved.capture());
+        var saved = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(fixture.writer, org.mockito.Mockito.times(2)).saveMetadata(saved.capture());
         assertThat((Iterable<LoadMetadataEntity>) saved.getAllValues().getFirst())
                 .anyMatch(row -> row.getKey().equals("optional_data_warnings") && row.getValue().equals(contracts + " | " + awards + " | " + finances));
         assertThat((Iterable<LoadMetadataEntity>) saved.getAllValues().getLast())
@@ -100,8 +100,8 @@ class DatabaseLoadAllServiceTest {
         when(fixture.clubs.exportAllClubs(123, 1530, null)).thenReturn(new ClubExporter.ExportResult(List.of(Map.of())));
         when(fixture.competitions.exportAllCompetitions(123, 1530, null)).thenReturn(new CompetitionExporter.ExportResult(List.of(Map.of())));
         fixture.service.loadAll(123, 1530, null);
-        var saved = org.mockito.ArgumentCaptor.forClass(Iterable.class);
-        verify(fixture.metadata).saveAll(saved.capture());
+        var saved = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(fixture.writer).saveMetadata(saved.capture());
         var metadata = (Iterable<LoadMetadataEntity>) saved.getValue();
         var warnings = java.util.stream.StreamSupport.stream(metadata.spliterator(), false)
                 .filter(row -> row.getKey().equals("optional_data_warnings")).findFirst().orElseThrow().getValue();
@@ -132,8 +132,8 @@ class DatabaseLoadAllServiceTest {
                 List.of(), "2033-06-10", null, "Fixture read failed"), Map.of());
         verify(fixture.managedClubs).detectManagers(123, 1530, null);
         verify(fixture.managedClubs, never()).unavailable(any());
-        var saved = org.mockito.ArgumentCaptor.forClass(Iterable.class);
-        verify(fixture.metadata).saveAll(saved.capture());
+        var saved = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(fixture.writer).saveMetadata(saved.capture());
         assertThat((Iterable<LoadMetadataEntity>) saved.getValue())
                 .anyMatch(row -> row.getKey().equals("fixtures_failure") && row.getValue().equals("Fixture read failed"));
     }
@@ -153,8 +153,8 @@ class DatabaseLoadAllServiceTest {
         assertThat(result.clubs()).isEqualTo(3);
         verify(fixture.writer).savePlayers(any(), any());
         verify(fixture.writer).saveStaff(any(), any());
-        var saved = org.mockito.ArgumentCaptor.forClass(Iterable.class);
-        verify(fixture.metadata).saveAll(saved.capture());
+        var saved = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(fixture.writer).saveMetadata(saved.capture());
         assertThat((Iterable<LoadMetadataEntity>) saved.getValue())
                 .anyMatch(row -> row.getKey().equals("uefa_coefficients_failure") && row.getValue().equals(failure));
     }
@@ -186,7 +186,7 @@ class DatabaseLoadAllServiceTest {
             assertThat(result.competitions()).isEqualTo(4);
             verify(fixture.writer).savePlayers(any(), any());
             verify(fixture.writer).saveStaff(any(), any());
-            verify(fixture.metadata).saveAll(anyList());
+            verify(fixture.writer).saveMetadata(anyList());
             verify(fixture.managedClubs, never()).publishManagers(any());
             if (fixtureFailure) verify(fixture.managedClubs, never()).detectManagers(123, 1530, null);
             TransactionSynchronizationManager.getSynchronizations().forEach(s -> s.afterCommit());
@@ -214,7 +214,7 @@ class DatabaseLoadAllServiceTest {
         verify(fixture.writer).saveFixtures(
                 new com.github.fmaiassistent.exporter.FixtureExporter.ExportResult(List.of(), "2033-06-10"), Map.of());
         verify(fixture.managedClubs).publishManagers(ManagedClubContextService.Selection.single(unemployed));
-        verify(fixture.metadata).saveAll(anyList());
+        verify(fixture.writer).saveMetadata(anyList());
     }
 
     @Test void warnsThatUefaCoefficientsAreUnavailableOnlyForImagesWithoutTheirRoot() {
@@ -257,7 +257,7 @@ class DatabaseLoadAllServiceTest {
             verify(fixture.database).clearAllTables();
         }).isInstanceOf(IOException.class).hasMessageContaining("people registry");
         verify(fixture.database, never()).clearAllTables();
-        verify(fixture.metadata, never()).saveAll(anyList());
+        verify(fixture.writer, never()).saveMetadata(anyList());
         verify(fixture.managedClubs).restoreSelection(fixture.previousSelection);
     }
 
@@ -318,7 +318,13 @@ class DatabaseLoadAllServiceTest {
         assertThat(result.staff()).isEqualTo(1);
         assertThat(result.clubs()).isEqualTo(3);
         assertThat(result.competitions()).isEqualTo(4);
-        verify(fixture.metadata).saveAll(anyList());
+        verify(fixture.writer).saveMetadata(anyList());
+        var ordering = org.mockito.Mockito.inOrder(fixture.managedClubs, fixture.database, fixture.writer);
+        ordering.verify(fixture.database).clearAllTables();
+        ordering.verify(fixture.writer).saveClubs(any(), any());
+        ordering.verify(fixture.managedClubs).detectManagers(123, 1530, null);
+        ordering.verify(fixture.writer).saveMetadata(anyList());
+        ordering.verify(fixture.database).analyzeSnapshot();
     }
 
     @Test
@@ -405,7 +411,7 @@ class DatabaseLoadAllServiceTest {
         private final DatabaseService database = mock(DatabaseService.class);
         private final SnapshotDatabaseWriter writer = mock(SnapshotDatabaseWriter.class);
         private final ManagedClubContextService managedClubs = mock(ManagedClubContextService.class);
-        private final LoadMetadataRepository metadata = mock(LoadMetadataRepository.class);
+
         private final ManagedClubContext previousContext = ManagedClubContext.notLoaded(7);
         private final ManagedClubContextService.Selection previousSelection = ManagedClubContextService.Selection.single(previousContext);
         private final DatabaseLoadAllService service;
@@ -418,7 +424,7 @@ class DatabaseLoadAllServiceTest {
                     .thenReturn(new com.github.fmaiassistent.exporter.FixtureExporter.ExportResult(
                             List.of(), "2033-06-10"));
             service = new DatabaseLoadAllService(
-                    clubs, competitions, people, fixtures, database, writer, managedClubs, metadata);
+                    clubs, competitions, people, fixtures, database, writer, managedClubs);
         }
     }
 }
