@@ -20,7 +20,7 @@ It reads your loaded FM27 save directly from memory so you can:
 
 Your FM data and tactic file are processed locally. AI chats send messages and enabled context to the selected provider. OpenRouter optionally uses an API key held only in backend session memory.
 
-The app starts its own embedded PostgreSQL database automatically and reopens it on each launch. Data lives in `~/.fm-ai-assistent/postgresql-19/`, alongside the other app files. No PostgreSQL installation is needed. The switch from H2 starts with an empty snapshot; the old `fm-ai-assistent.mv.db` file is left untouched. Load your FM data again after upgrading. See [database storage and configuration](docs/embedded-postgresql.md).
+The app starts its own embedded PostgreSQL database automatically and reopens it on each launch. Data lives in `~/.fm-ai-assistent/postgresql-19/`, alongside the other app files. No PostgreSQL installation is needed. The switch from H2 starts with an empty snapshot; the old H2 database files in `~/.fm-ai-assistent/` are deleted automatically after the first successful startup with embedded PostgreSQL. Load your FM data again after upgrading. See [database storage and configuration](docs/embedded-postgresql.md).
 
 The assistant can also diagnose tactic-specific squad depth, compare finalists, find replacements,
 model incoming and outgoing moves, and retain verified recruitment evidence between RAM refreshes.
