@@ -1,8 +1,6 @@
 # Release Notes
 
-## 2.2.0
-- Performance improvements on loading data
+## 2.2.1
 
 ### Bug fixes
-- Fix database issues with some local jvm languages
-- Accept players from the age of 12 instead of 14
+- [Fix] Starting application fails when Windows local language contains non ascii characters

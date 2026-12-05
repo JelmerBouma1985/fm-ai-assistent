@@ -15,6 +15,7 @@ class EmbeddedPostgresDatabaseTest {
         Path data = directory.resolve("database with spaces");
         Path oldH2 = directory.resolve("fm-ai-assistent.mv.db");
         Files.writeString(oldH2, "preserve old H2");
+        String snapshot = "İstanbul, Iğdır, Şanlıurfa, Çeşme, Ömer, Güneş, ı";
         var configuration = new EmbeddedPostgresConfiguration();
         try (var database = new EmbeddedPostgresDatabase(data); var pool = configuration.dataSource(database)) {
             var jdbc = new JdbcTemplate(pool);
@@ -25,8 +26,14 @@ class EmbeddedPostgresDatabaseTest {
             assertThat(jdbc.queryForObject("SHOW synchronous_commit", String.class)).isEqualTo("on");
             assertThat(jdbc.queryForObject("SHOW full_page_writes", String.class)).isEqualTo("on");
             assertThat(jdbc.queryForObject("SHOW listen_addresses", String.class)).isEqualTo("127.0.0.1");
+            assertThat(jdbc.queryForMap("""
+                    SELECT datlocprovider::text, datlocale, datcollate, datctype
+                    FROM pg_database WHERE datname = current_database()
+                    """)).containsEntry("datlocprovider", "b").containsEntry("datlocale", "C.UTF-8")
+                    .containsEntry("datcollate", "C").containsEntry("datctype", "C");
+            assertThat(jdbc.queryForObject("SHOW server_encoding", String.class)).isEqualTo("UTF8");
             jdbc.execute("CREATE TABLE restart_proof (id INT PRIMARY KEY, value TEXT)");
-            jdbc.update("INSERT INTO restart_proof VALUES (1, ?)", "saved snapshot");
+            jdbc.update("INSERT INTO restart_proof VALUES (1, ?)", snapshot);
             assertThatThrownBy(() -> new EmbeddedPostgresDatabase(data)).isInstanceOf(IOException.class)
                     .hasMessageContaining("already in use");
         }
@@ -34,7 +41,7 @@ class EmbeddedPostgresDatabaseTest {
         assertThat(data.resolve("PG_VERSION")).exists();
         try (var database = new EmbeddedPostgresDatabase(data); var pool = configuration.dataSource(database)) {
             assertThat(new JdbcTemplate(pool).queryForObject("SELECT value FROM restart_proof WHERE id=1", String.class))
-                    .isEqualTo("saved snapshot");
+                    .isEqualTo(snapshot);
         }
         assertThat(Files.readString(oldH2)).isEqualTo("preserve old H2");
     }

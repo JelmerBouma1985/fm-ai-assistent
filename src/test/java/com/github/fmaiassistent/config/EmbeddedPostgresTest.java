@@ -27,6 +27,9 @@ public @interface EmbeddedPostgresTest {
         @Bean(destroyMethod = "close")
         synchronized HikariDataSource dataSource() throws IOException, SQLException {
             if (server == null) server = EmbeddedPostgres.builder()
+                    .setLocaleConfig("locale", "C")
+                    .setLocaleConfig("locale-provider", "builtin")
+                    .setLocaleConfig("builtin-locale", "C.UTF-8")
                     .setServerConfig("listen_addresses", "127.0.0.1")
                     .setServerConfig("shared_buffers", "16MB").start();
             String name = "test_" + databases.incrementAndGet();

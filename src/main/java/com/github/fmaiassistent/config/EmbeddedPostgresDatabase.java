@@ -46,6 +46,10 @@ public final class EmbeddedPostgresDatabase implements AutoCloseable {
             }
             postgres = EmbeddedPostgres.builder().setDataDirectory(data).setCleanDataDirectory(false)
                     .setRegisterShutdownHook(false).setPort(0).setPGStartupWait(Duration.ofSeconds(60))
+                    // Avoid inheriting OS locale names that initdb cannot accept (e.g. Turkish on Windows).
+                    .setLocaleConfig("locale", "C")
+                    .setLocaleConfig("locale-provider", "builtin")
+                    .setLocaleConfig("builtin-locale", "C.UTF-8")
                     .setServerConfig("listen_addresses", "127.0.0.1")
                     .setServerConfig("unix_socket_directories", "")
                     .setServerConfig("fsync", "on").setServerConfig("full_page_writes", "on")
