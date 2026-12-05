@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -62,7 +63,7 @@ public final class PositionTextFormatter {
     }
 
     private static PlayerPosition playerPosition(FieldDef field, PlayerEntity player) {
-        String column = PlayerColumnNames.toColumnName(field.name()).toUpperCase();
+        String column = PlayerColumnNames.toColumnName(field.name()).toUpperCase(Locale.ROOT);
         Integer score = asInteger(player.getColumnValue(column));
         PositionLine line = PositionLine.fromFieldName(field.name());
         if (line == null || score == null) {

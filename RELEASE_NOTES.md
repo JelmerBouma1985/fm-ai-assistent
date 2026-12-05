@@ -1,6 +1,6 @@
 # Release Notes
 
-## 2.2.1
+## 2.2.2
 
 ### Bug fixes
-- [Fix] Starting application fails when Windows local language contains non ascii characters
+- [Fix] UI needs to handle non ascii characters correctly
