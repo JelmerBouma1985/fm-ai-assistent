@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PlayerRecordLayoutsTest {
     @ParameterizedTest
-    @ValueSource(longs = {26577676L, 26620374L, 26797085L})
+    @ValueSource(longs = {26577676L, 26620374L, 26797085L, 27154886L})
     void resolvesLatestSteamBuild(long build, @TempDir Path home) throws Exception {
         writeManifest(home, "\"AppState\"\n{\n\t\"buildid\"\t\t\"" + build + "\"\n}");
         var match = PlayerRecordLayouts.resolve(home);
