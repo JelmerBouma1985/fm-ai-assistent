@@ -34,6 +34,51 @@ import static org.mockito.Mockito.when;
 class MainViewTest {
 
     @Test
+    @org.junit.jupiter.api.parallel.ResourceLock("java.util.Locale.default")
+    void clickingAPlayerOpensTheDetailsDialogUnderTurkishLocale() throws Exception {
+        var previousLocale = java.util.Locale.getDefault();
+        var previousUi = com.vaadin.flow.component.UI.getCurrent();
+        var ui = new com.vaadin.flow.component.UI();
+        ui.getInternals().setSession(mock(com.vaadin.flow.server.VaadinSession.class));
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
+        com.vaadin.flow.component.UI.setCurrent(ui);
+        try {
+            MainView view = view();
+            var player = playerRow(java.util.Map.of("name", "Test player", "DefenderRight", 20, "Finishing", 16));
+            Grid<com.github.fmaiassistent.domain.entity.PlayerEntity> grid = field(view, "playersGrid");
+            String key = grid.getDataCommunicator().getKeyMapper().key(player);
+            com.vaadin.flow.component.ComponentUtil.fireEvent(grid,
+                    new com.vaadin.flow.component.grid.ItemClickEvent<>(grid, true, key, null,
+                            0, 0, 0, 0, 1, 0, false, false, false, false));
+            ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+            var dialog = ui.getChildren().filter(com.vaadin.flow.component.dialog.Dialog.class::isInstance)
+                    .map(com.vaadin.flow.component.dialog.Dialog.class::cast)
+                    .filter(com.vaadin.flow.component.dialog.Dialog::isOpened).findFirst().orElseThrow();
+            assertEquals("Test player", dialog.getHeaderTitle());
+            var tabs = descendants(dialog).filter(Tabs.class::isInstance).map(Tabs.class::cast).findFirst().orElseThrow();
+            for (String label : List.of("Attributes", "Positions")) {
+                tabs.setSelectedTab(tabs.getChildren().filter(Tab.class::isInstance).map(Tab.class::cast)
+                        .filter(tab -> label.equals(tab.getLabel())).findFirst().orElseThrow());
+                assertTrue(dialog.isOpened());
+                if ("Attributes".equals(label)) {
+                    var finishing = descendants(dialog).filter(com.vaadin.flow.component.html.Span.class::isInstance)
+                            .map(com.vaadin.flow.component.html.Span.class::cast)
+                            .filter(span -> "Finishing".equals(span.getText())).findFirst().orElseThrow();
+                    assertTrue(finishing.getParent().orElseThrow().getChildren()
+                            .filter(com.vaadin.flow.component.html.Span.class::isInstance)
+                            .map(com.vaadin.flow.component.html.Span.class::cast)
+                            .anyMatch(span -> "16".equals(span.getText())));
+                }
+            }
+            assertTrue(descendants(dialog).anyMatch(component -> component.getElement().getClassList().contains("position-pitch")));
+            dialog.close();
+        } finally {
+            java.util.Locale.setDefault(previousLocale);
+            com.vaadin.flow.component.UI.setCurrent(previousUi);
+        }
+    }
+
+    @Test
     void fixturesManagerSelectionIsIndependentOfAiAndSurvivesTabChanges() throws Exception {
         MainView view = view();
         ManagedClubContextService contexts = field(view, "managedClubContexts");

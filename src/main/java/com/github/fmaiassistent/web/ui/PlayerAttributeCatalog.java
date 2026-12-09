@@ -1,6 +1,7 @@
 package com.github.fmaiassistent.web.ui;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Stream;
 
 final class PlayerAttributeCatalog {
@@ -110,7 +111,7 @@ final class PlayerAttributeCatalog {
     }
 
     private static AttributeDefinition attr(String columnName, String displayName) {
-        return new AttributeDefinition(columnName == null ? null : columnName.toUpperCase(), displayName);
+        return new AttributeDefinition(columnName == null ? null : columnName.toUpperCase(Locale.ROOT), displayName);
     }
 
     record AttributeCategory(String name, int order, List<AttributeDefinition> attributes) {

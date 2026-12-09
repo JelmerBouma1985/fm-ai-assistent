@@ -1703,7 +1703,7 @@ public class MainView extends VerticalLayout {
 
         Map<String, PositionLevel> selectedPositions = new LinkedHashMap<>();
         for (FieldDef field : AttributeDefinitions.POSITION_FIELDS) {
-            String column = PlayerColumnNames.toColumnName(field.name()).toUpperCase();
+            String column = PlayerColumnNames.toColumnName(field.name()).toUpperCase(Locale.ROOT);
             PositionLevel initial = PositionLevel.fromMinimum(playerFilter.positionMinimums().get(column));
             selectedPositions.put(column, initial);
         }
@@ -2368,7 +2368,7 @@ public class MainView extends VerticalLayout {
     }
 
     private static PositionTile pos(PlayerEntity player, String label, String fieldName) {
-        String column = PlayerColumnNames.toColumnName(fieldName).toUpperCase();
+        String column = PlayerColumnNames.toColumnName(fieldName).toUpperCase(Locale.ROOT);
         return new PositionTile(label, displayName(fieldName), player.getColumnValue(column));
     }
 
@@ -2563,7 +2563,7 @@ public class MainView extends VerticalLayout {
     }
 
     private static String rolePriority(Map<String, String> rolePriorities, String columnName) {
-        return columnName == null ? null : rolePriorities.get(columnName.toLowerCase());
+        return columnName == null ? null : rolePriorities.get(columnName.toLowerCase(Locale.ROOT));
     }
 
     private static String scoreColor(Object value) {

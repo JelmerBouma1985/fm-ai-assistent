@@ -4,3 +4,6 @@
 
 ### Features
 - Support for Steam build 27154886
+
+### Bugfixes
+- Player pop up sometimes doesn't show up on clicking
