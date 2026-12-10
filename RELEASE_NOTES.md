@@ -1,6 +1,9 @@
 # Release Notes
 
-## 2.2.2
+## 2.2.3
 
-### Bug fixes
-- [Fix] UI needs to handle non ascii characters correctly
+### Features
+- Support for Steam build 27154886
+
+### Bugfixes
+- Player pop up sometimes doesn't show up on clicking

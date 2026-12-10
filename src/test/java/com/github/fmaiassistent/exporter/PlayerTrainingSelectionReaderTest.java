@@ -1,22 +1,28 @@
 package com.github.fmaiassistent.exporter;
 
 import com.github.fmaiassistent.memory.MemoryRegion;
+import com.github.fmaiassistent.memory.NativeModuleProfile;
 import com.github.fmaiassistent.memory.PlayerTrainingSelectionLayout;
 import com.github.fmaiassistent.memory.ProcessMemoryReader;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 
 class PlayerTrainingSelectionReaderTest {
-    @Test void updatedBuildSelectsTheSameRolesAndAttributesAsTheNativeSelector() throws Exception {
-        String profile = com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256;
+    @ParameterizedTest
+    @ValueSource(strings = {NativeModuleProfile.STEAM_26797085_SHA256, NativeModuleProfile.STEAM_27154886_SHA256})
+    void updatedBuildSelectsTheSameRolesAndAttributesAsTheNativeSelector(String profile) throws Exception {
         var layout = PlayerTrainingSelectionLayout.forModule(profile);
-        try (var input = getClass().getResourceAsStream("/fm27/player-training-selection-26797085-oracle.json")) {
+        String build = NativeModuleProfile.STEAM_27154886_SHA256.equals(profile) ? "27154886" : "26797085";
+        try (var input = getClass().getResourceAsStream("/fm27/player-training-selection-" + build + "-oracle.json")) {
             byte[] bytes = input.readNBytes(262_145);
             assertThat(bytes.length).isLessThanOrEqualTo(262_144);
             var fixture = JsonMapper.builder().build().readTree(bytes);
+            assertThat(fixture.path("moduleSha256").asString()).isEqualTo(profile);
             var memory = new Memory(0x100000L, 0x140000000L);
             memory.put(memory.player + layout.attributeBase(), new byte[layout.firstAttribute() + 54]);
             for (var anchor : fixture.path("anchors")) memory.put(memory.module + Long.decode(anchor.path("rva").asString()),
@@ -50,13 +56,15 @@ class PlayerTrainingSelectionReaderTest {
         }
     }
 
-    @Test void updatedBuildMatchesSixHundredOfflineNativeAbilityCalculations() throws Exception {
-        try (var input = getClass().getResourceAsStream("/fm27/player-training-selection-26797085-oracle.json")) {
+    @ParameterizedTest
+    @ValueSource(strings = {NativeModuleProfile.STEAM_26797085_SHA256, NativeModuleProfile.STEAM_27154886_SHA256})
+    void updatedBuildMatchesSixHundredOfflineNativeAbilityCalculations(String profile) throws Exception {
+        String build = NativeModuleProfile.STEAM_27154886_SHA256.equals(profile) ? "27154886" : "26797085";
+        try (var input = getClass().getResourceAsStream("/fm27/player-training-selection-" + build + "-oracle.json")) {
             byte[] bytes = input.readNBytes(262_145);
             assertThat(bytes.length).isLessThanOrEqualTo(262_144);
             var fixture = JsonMapper.builder().build().readTree(bytes);
-            assertThat(fixture.path("moduleSha256").asString())
-                    .isEqualTo(com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256);
+            assertThat(fixture.path("moduleSha256").asString()).isEqualTo(profile);
             try (var classifiers = getClass().getResourceAsStream("/fm27/player-training-role-classifiers.tsv")) {
                 byte[] tables = classifiers.readNBytes(16_385);
                 assertThat(tables.length).isLessThanOrEqualTo(16_384);

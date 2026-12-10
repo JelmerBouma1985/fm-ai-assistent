@@ -218,12 +218,17 @@ class PlayerMedicalAssessmentReaderTest {
                 .guaranteedSusceptibilityLabel()).isNull();
     }
 
-    @Test void unavailableSelectsNewestValidStatusBeforeApplyingNativeKindsAndExclusiveEnd() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            com.github.fmaiassistent.memory.NativeModuleProfile.FM27_SHA256,
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256})
+    void unavailableSelectsNewestValidStatusBeforeApplyingNativeKindsAndExclusiveEnd(String profile) throws Exception {
         var m = fixture();
         m.quad(0x2018, 0);
         m.quad(0x2020, 0);
         m.quad(0x2028, 0);
-        var reader = new PlayerMedicalAssessmentReader();
+        var layout = com.github.fmaiassistent.memory.PlayerMedicalAssessmentLayout.forModule(profile);
+        var reader = new PlayerMedicalAssessmentReader(layout);
         assertThat(reader.unavailable(m, 0x1000, 0x10000000, DATE)).isFalse();
         m.quad(0x2018, 0xB000);
         m.quad(0x2020, 0xB008);
@@ -244,10 +249,11 @@ class PlayerMedicalAssessmentReaderTest {
         m.word(0xC056, 7);
         assertThat(reader.unavailable(m, 0x1000, 0x10000000, DATE)).isFalse();
         m.one(0xC045, 31);
-        m.one(0x10000000L + 0x56FF347, 0);
-        m.quad(0x10000000L + 0x5709280, 0xD000);
-        m.word(0xD164, DATE.getDayOfYear());
-        m.word(0xD166, DATE.getYear());
+        m.one(0x10000000L + layout.statusCutoffFlagRva(), 0);
+        m.quad(0x10000000L + layout.statusManagerRva(), 0xD000);
+        boolean updated = com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256.equals(profile);
+        m.word(updated ? 0xD154 : 0xD164, DATE.getDayOfYear());
+        m.word(updated ? 0xD156 : 0xD166, DATE.getYear());
         // A short kind31 is excluded by the90-day cutoff, exposing the previous kind27.
         assertThat(reader.unavailable(m, 0x1000, 0x10000000, DATE)).isTrue();
         m.one(0xC005, 34);

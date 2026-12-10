@@ -1,0 +1,382 @@
+{
+  "moduleSha256": "c986c4696bd672d0e78491d51fd5fb141268cfabc5fc13256879e54a1b2d95d4",
+  "moduleBytes": 401909208,
+  "steamBuild": 27154886,
+  "roots": [
+    {
+      "legacy": "0x3019a0",
+      "rva": "0x3261a0"
+    },
+    {
+      "legacy": "0x301bd0",
+      "rva": "0x3263d0"
+    },
+    {
+      "legacy": "0xf47d90",
+      "rva": "0xfca8e0"
+    },
+    {
+      "legacy": "0xf4a0f0",
+      "rva": "0xfccc70"
+    },
+    {
+      "legacy": "0x4afb6d8",
+      "rva": "0x4cb0878",
+      "evidence": "Captured float100 bytes, independently masked native ability-wrapper RIP operand."
+    },
+    {
+      "legacy": "0x4afc130",
+      "rva": "0x4cb1310",
+      "evidence": "Native174FE90 intensity0/FE default load at174FF65;170A2D0 unrolled six signed bytes positive-round additions at170A2E3 and following; float0.75."
+    },
+    {
+      "legacy": "0x4afc134",
+      "rva": "0x4cb1314",
+      "evidence": "Native170A2D0 six signed-byte negative-round additions at170A2F2 and following; float-0.75."
+    },
+    {
+      "legacy": "0x4afec20",
+      "rva": "0x4cb3e30",
+      "evidence": "Unique aligned float1.2 in former-root neighborhood; same native tactic-risk leaf values as Java."
+    },
+    {
+      "legacy": "0x4afff50",
+      "rva": "0x4cb5260",
+      "evidence": "Unique float1.1 captured bytes in former-root neighborhood; native tactic-risk leaf values as Java."
+    },
+    {
+      "legacy": "0x4b00ae8",
+      "rva": "0x4cb5e48",
+      "name": ".?AVFULL_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4b01058",
+      "rva": "0x4cb63b8",
+      "name": ".?AVBASIC_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4b01814",
+      "rva": "0x4cb6b74",
+      "evidence": "Captured float3 bytes, independently masked native classifier/scorer RIP operand."
+    },
+    {
+      "legacy": "0x4c8c3a4",
+      "rva": "0x4e42270",
+      "evidence": "Native174FE90 intensity2 branch174FF80 loads float1.25, then calls170A2D0 at174FF8B."
+    },
+    {
+      "legacy": "0x4c8c898",
+      "rva": "0x4e59ad8",
+      "name": ".?AVTRANSFER_MANAGER@@",
+      "offset": 24,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cb2718",
+      "rva": "0x4e506e8",
+      "name": ".?AVNON_PLAYING_DATA@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cc08d8",
+      "rva": "0x4e7bfe8",
+      "name": ".?AVHUMAN_NON_PLAYER@db@@",
+      "offset": 1088,
+      "construction": 4
+    },
+    {
+      "legacy": "0x4cda1f8",
+      "rva": "0x4e96948",
+      "name": ".?AVCLUB@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cdfad8",
+      "rva": "0x4e9c308",
+      "name": ".?AVCOMP@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4ce1108",
+      "rva": "0x4e9d6b8",
+      "name": ".?AVTEAM@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cec0b8",
+      "rva": "0x4ea87b8",
+      "name": ".?AVNATIONAL_TEAM_CONTAINER@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cf07f8",
+      "rva": "0x4eae628",
+      "name": ".?AVCLUB_FINANCE_BASE@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cf0cc8",
+      "rva": "0x4eaeaf8",
+      "name": ".?AVCLUB_FINANCE@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cf6078",
+      "rva": "0x4eb4158",
+      "name": ".?AVAWARD@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4d2a24c",
+      "rva": "0x4eed1ac",
+      "evidence": "Unique captured float1.1764706373214722, consumed by native schedule workload2F9DD60."
+    },
+    {
+      "legacy": "0x4d2e314",
+      "rva": "0x4ef1618",
+      "evidence": "Native1770640 AI path1770946 readsTEAM+A0 then+D0 lineup;177095E extracts signedlow6 position,+15,<=26 and1770972 LEA table. Correct combined-role position flags; same low17-position bits as personal-position table."
+    },
+    {
+      "legacy": "0x4d34208",
+      "rva": "0x4eea938",
+      "evidence": "Native170C000 compares sessioncode<=0x142,LEA170C00D. All323 table destinations verified ret ormov-al1; unique matching referenced table."
+    },
+    {
+      "legacy": "0x4d36acc",
+      "rva": "0x4ef19d8",
+      "evidence": "Native1750360 cacheposition byte+2<=14,developmentbyte+3,attribute-startyear+FE/day+FC,LEA1750458,int4 indexing; values15 native positionflags."
+    },
+    {
+      "legacy": "0x4d8be78",
+      "rva": "0x4f48ea8",
+      "name": ".?AVACTUAL_NON_PLAYER@db@@",
+      "offset": 256,
+      "construction": 4
+    },
+    {
+      "legacy": "0x4dc2288",
+      "rva": "0x4f7dc88",
+      "name": ".?AVNATIONAL_TEAM@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4dc91f8",
+      "rva": "0x4f84d08",
+      "name": ".?AVLOAN_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4e195b8",
+      "rva": "0x4fdda78",
+      "name": ".?AVLOAN_OFFER@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4ebd048",
+      "rva": "0x508d9f8",
+      "evidence": "Unique sparse nine category sizes9,18,3,2,4,5,3,3,4 spaced19 bytes; referenced native1708BC0,174ED80 and2F43170."
+    },
+    {
+      "legacy": "0x4ebd1bc",
+      "rva": "0x508db6c",
+      "evidence": "Native2F43100 goalkeeper path2F4312D LEA byte table, attribute-22 range47, direct byte result."
+    },
+    {
+      "legacy": "0x4ebd42c",
+      "rva": "0x508dddc",
+      "evidence": "Native2F43100 first classifier table: attribute-15<=53,LEA2F4310D,signedint32 destination; all leaves match Java test-dl/mov-al category shapes."
+    },
+    {
+      "legacy": "0x4ebd504",
+      "rva": "0x508deb4",
+      "evidence": "Native2F43100 second outfield classifier table: attribute-22<=46,LEA2F43147,signedint32 destination; category leaf shapes match Java."
+    },
+    {
+      "legacy": "0x4ed8a58",
+      "rva": "0x50a82e8"
+    },
+    {
+      "legacy": "0x4f392e8",
+      "rva": "0x510e0e8",
+      "name": ".?AVFULL_TRANSFER_OFFER@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4f53f28",
+      "rva": "0x5128d58",
+      "name": ".?AVB_CLUB_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4f65538",
+      "rva": "0x50dfbf8",
+      "name": ".?AVLEAGUE_BODY_CLUB@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4f75f38",
+      "rva": "0x5141d78",
+      "name": ".?AVACTUAL_PLAYER_AND_NON_PLAYER@db@@",
+      "offset": 896,
+      "construction": 4
+    },
+    {
+      "legacy": "0x4fbb698",
+      "rva": "0x5181c28",
+      "evidence": "Native3EB2AE0 at3EB2B37 extracts signedlow6 word+8,+15<=25,LEA3EB2B59,int4 position array."
+    },
+    {
+      "legacy": "0x4fbb700",
+      "rva": "0x5181c90",
+      "evidence": "Native3EB2AE0 at3EB2B66 word+8,shift3/sar9,+31<=50,LEA3EB2B80,long8 single-role-bit array."
+    },
+    {
+      "legacy": "0x5131588",
+      "rva": "0x52fa788"
+    },
+    {
+      "legacy": "0x56ad378",
+      "rva": "0x5883560"
+    },
+    {
+      "legacy": "0x56c212a",
+      "rva": "0x589882a"
+    },
+    {
+      "legacy": "0x56f23b0",
+      "rva": "0x58c9090"
+    },
+    {
+      "legacy": "0x56f2ef0",
+      "rva": "0x58c9b00"
+    },
+    {
+      "legacy": "0x56f32c8",
+      "rva": "0x58c9e40"
+    },
+    {
+      "legacy": "0x56f5d08",
+      "rva": "0x58cc818"
+    },
+    {
+      "legacy": "0x56f5de0",
+      "rva": "0x58cc8d0"
+    },
+    {
+      "legacy": "0x56ff311",
+      "rva": "0x58d5f81"
+    },
+    {
+      "legacy": "0x56ff347",
+      "rva": "0x58d5fb7"
+    },
+    {
+      "legacy": "0x57035e8",
+      "rva": "0x58d84e0"
+    },
+    {
+      "legacy": "0x57036d0",
+      "rva": "0x58d85c8"
+    },
+    {
+      "legacy": "0x57036e0",
+      "rva": "0x58d85d8"
+    },
+    {
+      "legacy": "0x57036e8",
+      "rva": "0x58d85e0"
+    },
+    {
+      "legacy": "0x5703710",
+      "rva": "0x58d8608"
+    },
+    {
+      "legacy": "0x5703730",
+      "rva": "0x58d8628"
+    },
+    {
+      "legacy": "0x5703738",
+      "rva": "0x58d8630"
+    },
+    {
+      "legacy": "0x5703768",
+      "rva": "0x58d8660"
+    },
+    {
+      "legacy": "0x5703de0",
+      "rva": "0x58d8cd8"
+    },
+    {
+      "legacy": "0x5708a48",
+      "rva": "0x58df5d8"
+    },
+    {
+      "legacy": "0x5708a50",
+      "rva": "0x58df5e0"
+    },
+    {
+      "legacy": "0x5708bb8",
+      "rva": "0x58df780"
+    },
+    {
+      "legacy": "0x5709280",
+      "rva": "0x58dfde8"
+    }
+  ],
+  "verification": {
+    "peopleSlots": 292319,
+    "clubSlots": 47749,
+    "competitionSlots": 8207,
+    "gameDate": "2027-04-03",
+    "ruleVersion": 1687,
+    "nativeAbilityVectors": 600,
+    "nativeSelectionVectors": 64,
+    "medicalStatusCutoff": {
+      "day": 187,
+      "year": 2026
+    },
+    "players": 128455,
+    "staff": 84776,
+    "clubs": 48954,
+    "competitions": 6638,
+    "fixtures": 39,
+    "fitnessKnown": {
+      "condition": 128455,
+      "sharpness": 128455,
+      "fatigue": 128455,
+      "match_load": 128455,
+      "training_load": 7099,
+      "injury_susceptibility": 121000,
+      "overall_risk": 8832
+    },
+    "unsupportedYouthTrialContracts": 16
+  },
+  "limitations": [
+    "Vtables resolved by PE RTTI class, complete-object offset and construction displacement; registry and active-manager roots checked against the loaded save.",
+    "Medical/training globals were resolved independently. The status cutoff date moved from 0x164/0x166 to 0x154/0x156; disabled/enabled flags are verified in the native overall-risk and automatic-intensity routines.",
+    "All 600 ability and 64 default-role vectors executed in isolated Unicorn guest memory using the installed DLL instructions and initialized role tables; no functions were called in the game process."
+  ],
+  "recordOffsets": {
+    "statusCutoffDay": 340,
+    "statusCutoffYear": 342,
+    "nativeStatusReader": "0x38AABB0"
+  }
+}
