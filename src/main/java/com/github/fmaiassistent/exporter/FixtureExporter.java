@@ -100,7 +100,7 @@ public class FixtureExporter {
             if (!region.readable() || !region.writable()) {
                 continue;
             }
-            scanRegion(reader, region, managedTeams, teams, earliest, latest, fixtures);
+            scanRange(reader, region.start(), region.end(), managedTeams, teams, earliest, latest, fixtures, true);
         }
 
         List<Map<String, Object>> rows = new ArrayList<>(fixtures.values());
@@ -133,24 +133,36 @@ public class FixtureExporter {
         return teams;
     }
 
-    private static void scanRegion(
+    private static void scanRange(
             ProcessMemoryReader reader,
-            MemoryRegion region,
+            long start,
+            long end,
             Map<Long, TeamInfo> managedTeams,
             Map<Long, TeamInfo> teams,
             LocalDate earliest,
             LocalDate latest,
-            Map<FixtureKey, Map<String, Object>> fixtures) throws IOException {
+            Map<FixtureKey, Map<String, Object>> fixtures,
+            boolean refreshOnReadFailure) throws IOException {
         long[] managedAddresses = managedTeams.keySet().stream().mapToLong(Long::longValue).toArray();
-        long cursor = region.start();
-        while (cursor < region.end()) {
+        long cursor = start;
+        while (end - cursor >= MATCH_RECORD_BYTES) {
             if (Thread.currentThread().isInterrupted()) throw new IOException("Fixture extraction interrupted");
-            int length = (int) Math.min(SCAN_CHUNK_BYTES, region.end() - cursor);
+            int length = (int) Math.min(SCAN_CHUNK_BYTES, end - cursor);
             byte[] bytes;
             try {
                 bytes = reader.readBytes(cursor, length);
-            } catch (IOException | RuntimeException exception) {
-                throw new IOException("Could not read fixture memory region", exception);
+            } catch (IOException failure) {
+                if (!refreshOnReadFailure || Thread.currentThread().isInterrupted()) {
+                    throw new IOException("Could not read fixture memory region at 0x" + Long.toHexString(cursor), failure);
+                }
+                // FM can release pages between listing the regions and reading them.
+                for (MemoryRegion current : reader.maps()) {
+                    if (current.readable() && current.writable() && current.end() > cursor && current.start() < end) {
+                        scanRange(reader, Math.max(cursor, current.start()), Math.min(end, current.end()),
+                                managedTeams, teams, earliest, latest, fixtures, false);
+                    }
+                }
+                return;
             }
             ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
             int aligned = (int) ((Long.BYTES - (cursor & (Long.BYTES - 1))) & (Long.BYTES - 1));
@@ -222,7 +234,7 @@ public class FixtureExporter {
                     fixtures.merge(key, row, FixtureExporter::lowerSourceAddress);
                 }
             }
-            if (length <= MATCH_RECORD_BYTES) {
+            if (length == end - cursor) {
                 break;
             }
             cursor += length - MATCH_RECORD_BYTES;

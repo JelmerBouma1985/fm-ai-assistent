@@ -1,9 +1,8 @@
 # Release Notes
 
-## 2.2.3
+## 2.3.0
 
 ### Features
-- Support for Steam build 27154886
 
 ### Bugfixes
-- Player pop up sometimes doesn't show up on clicking
+- Make fixture loading more reliable

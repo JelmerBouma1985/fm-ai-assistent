@@ -1,14 +1,20 @@
 package com.github.fmaiassistent.exporter;
 
+import com.github.fmaiassistent.memory.MemoryRegion;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
 import java.time.LocalTime;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class FixtureExporterTest {
-    @Test
-    void matchBetweenHumanClubsHasOneFixtureFromEachManagersPerspective() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void matchBetweenHumanClubsExportsBothPerspectivesEvenIfTheMemoryMapChanges(boolean mapChanges) throws Exception {
         var memory = org.mockito.Mockito.mock(com.github.fmaiassistent.memory.ProcessMemoryReader.class);
         long first = 0x20000L, second = 0x21000L, homeClub = 0x30000L, awayClub = 0x31000L;
         org.mockito.Mockito.when(memory.readU64(0x10000L)).thenReturn(first);
@@ -21,9 +27,16 @@ class FixtureExporterTest {
         var bytes = java.nio.ByteBuffer.allocate(0x48).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         bytes.putLong(0, first).putLong(8, second).putLong(0x18, 0x60000L).putLong(0x20, 0x70000L);
         bytes.putShort(0x44, (short) 0x46ed).putShort(0x46, (short) 2026);
-        org.mockito.Mockito.when(memory.readBytes(0x40000L, 0x48)).thenReturn(bytes.array());
-        org.mockito.Mockito.when(memory.maps()).thenReturn(java.util.List.of(
-                new com.github.fmaiassistent.memory.MemoryRegion(0x40000L, 0x40048L, "rw-", 0, "", "", "")));
+        var fixtureRegion = new MemoryRegion(0x41000L, 0x41048L, "rw-", 0, "", "", "");
+        org.mockito.Mockito.when(memory.readBytes(fixtureRegion.start(), 0x48)).thenReturn(bytes.array());
+        if (mapChanges) {
+            var staleRegion = new MemoryRegion(0x40000L, fixtureRegion.end(), "rw-", 0, "", "", "");
+            org.mockito.Mockito.when(memory.maps()).thenReturn(List.of(staleRegion), List.of(fixtureRegion));
+            org.mockito.Mockito.when(memory.readBytes(staleRegion.start(), (int) staleRegion.size()))
+                    .thenThrow(new IOException("Region changed during scan"));
+        } else {
+            org.mockito.Mockito.when(memory.maps()).thenReturn(List.of(fixtureRegion));
+        }
         try (var offsets = org.mockito.Mockito.mockStatic(com.github.fmaiassistent.linux.FmOffsets.class);
              var strings = org.mockito.Mockito.mockStatic(com.github.fmaiassistent.linux.FmMemoryStrings.class)) {
             offsets.when(() -> com.github.fmaiassistent.linux.FmOffsets.tableBounds(memory, 0, null, "TeamOffset"))
@@ -70,8 +83,8 @@ class FixtureExporterTest {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     void managerReadFailureReturnsEmptyFixturesWithWarning(boolean ioFailure) throws Exception {
         var memory = org.mockito.Mockito.mock(com.github.fmaiassistent.memory.ProcessMemoryReader.class);
         var managerReader = org.mockito.Mockito.mock(com.github.fmaiassistent.managedclub.ManagedClubMemoryReader.class);
