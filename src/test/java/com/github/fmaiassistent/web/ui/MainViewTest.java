@@ -14,6 +14,7 @@ import com.github.fmaiassistent.snapshot.RefreshCoordinator;
 import com.github.fmaiassistent.snapshot.SnapshotStatusService;
 import com.github.fmaiassistent.tactic.TacticContext;
 import com.github.fmaiassistent.tactic.TacticContextService;
+import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.grid.GridSortOrder;
 import com.vaadin.flow.component.tabs.Tab;
@@ -587,6 +588,7 @@ class MainViewTest {
                 new MainView.LongField("Asking price max", null),
                 new MainView.LongField("Weekly Salary max", null),
                 contractFrom, contractTo,
+                new Checkbox("Transfer listed only", true), new Checkbox("Loan listed only", false),
                 java.util.Map.of(), new java.util.LinkedHashMap<>(), new com.vaadin.flow.component.html.Div());
 
         assertEquals("Haaland", criteria.name());
@@ -597,6 +599,8 @@ class MainViewTest {
         assertEquals(1, criteria.caMin());
         assertEquals(180, criteria.caMax());
         assertEquals(5_000_000L, criteria.askingPriceMin());
+        assertTrue(criteria.transferListedOnly());
+        assertFalse(criteria.loanListedOnly());
     }
 
     private static com.github.fmaiassistent.domain.entity.PlayerEntity playerRow(java.util.Map<String, Object> values) {

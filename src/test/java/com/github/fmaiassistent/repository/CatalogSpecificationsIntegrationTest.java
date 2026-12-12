@@ -47,21 +47,21 @@ class CatalogSpecificationsIntegrationTest {
                 null, null, null, null, null,
                 null, null, null, null, null, null,
                 null, null, null, null, null, null,
-                null, null, null, Map.of(), Map.of()))))
+                null, null, null, false, false, Map.of(), Map.of()))))
                 .extracting(PlayerEntity::getUniqueId).containsExactly(101L);
         assertThat(players.findAll(CatalogSpecifications.players(new PlayerFilterCriteria(
                 null, "Male", "Netherlands", "Eredivisie", "sc Heerenveen",
                 null, null, null, null, "Dutch",
                 null, null, null, null, null, null,
                 null, null, null, null, null, null,
-                null, null, null, Map.of(), Map.of()))))
+                null, null, null, false, false, Map.of(), Map.of()))))
                 .extracting(PlayerEntity::getUniqueId).containsExactlyInAnyOrder(101L, 102L);
         assertThat(players.findAll(CatalogSpecifications.players(new PlayerFilterCriteria(
                 null, null, null, null, null,
                 18, 24, null, null, null,
                 null, null, null, null, null, null,
                 150, null, 155, null, null, null,
-                null, null, 30_000L, Map.of("DEFENDER_CENTRAL", 15), Map.of()))))
+                null, null, 30_000L, false, false, Map.of("DEFENDER_CENTRAL", 15), Map.of()))))
                 .extracting(PlayerEntity::getUniqueId).containsExactly(101L);
 
         PlayerFilterCriteria filter = new PlayerFilterCriteria(
@@ -70,11 +70,44 @@ class CatalogSpecificationsIntegrationTest {
                 null, null, null, null, null, null,
                 150, null, 155, null, null, null,
                 null, null, 30_000L,
+                false, false,
                 Map.of("DEFENDER_CENTRAL", 15), Map.of());
 
         assertThat(players.findAll(CatalogSpecifications.players(filter)))
                 .extracting(PlayerEntity::getUniqueId)
                 .containsExactly(101L);
+    }
+
+    @Test
+    void filtersPlayersByEachListingStatusAndByBothTogether() {
+        players.saveAll(List.of(
+                PlayerEntity.fromExportRow(Map.of("unique_id", 201L, "name", "Transfer only",
+                        "transfer_listed", true, "listed_for_loan", false)),
+                PlayerEntity.fromExportRow(Map.of("unique_id", 202L, "name", "Loan only",
+                        "transfer_listed", false, "listed_for_loan", true)),
+                PlayerEntity.fromExportRow(Map.of("unique_id", 203L, "name", "Both listings",
+                        "transfer_listed", true, "listed_for_loan", true)),
+                PlayerEntity.fromExportRow(Map.of("unique_id", 204L, "name", "Unknown listings"))));
+
+        assertThat(players.findAll(CatalogSpecifications.players(listingFilter(true, false))))
+                .extracting(PlayerEntity::getUniqueId).containsExactlyInAnyOrder(201L, 203L);
+        assertThat(players.findAll(CatalogSpecifications.players(listingFilter(false, true))))
+                .extracting(PlayerEntity::getUniqueId).containsExactlyInAnyOrder(202L, 203L);
+        assertThat(players.findAll(CatalogSpecifications.players(listingFilter(true, true))))
+                .extracting(PlayerEntity::getUniqueId).containsExactly(203L);
+        assertThat(players.findAll(CatalogSpecifications.players(PlayerFilterCriteria.empty())))
+                .extracting(PlayerEntity::getUniqueId).containsExactlyInAnyOrder(201L, 202L, 203L, 204L);
+    }
+
+    private static PlayerFilterCriteria listingFilter(boolean transferListedOnly, boolean loanListedOnly) {
+        PlayerFilterCriteria filter = new PlayerFilterCriteria(
+                null, null, null, null, null,
+                null, null, null, null, null,
+                null, null, null, null, null, null,
+                null, null, null, null, null, null,
+                null, null, null, transferListedOnly, loanListedOnly, Map.of(), Map.of());
+        assertThat(filter.isEmpty()).isFalse();
+        return filter;
     }
 
     private static CompetitionEntity competition(

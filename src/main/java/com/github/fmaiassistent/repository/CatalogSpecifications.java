@@ -58,6 +58,12 @@ public final class CatalogSpecifications {
             if (filter.salaryMax() != null) {
                 predicates.add(builder.le(root.get("salaryWeeklyRaw").as(Long.class), filter.salaryMax()));
             }
+            if (filter.transferListedOnly()) {
+                predicates.add(builder.isTrue(root.get("transferListed")));
+            }
+            if (filter.loanListedOnly()) {
+                predicates.add(builder.isTrue(root.get("listedForLoan")));
+            }
             isoDateRange(builder, root.get("contractEndDate"), filter.contractEndDateFrom(),
                     filter.contractEndDateTo(), predicates);
             numericMinimums(builder, root, filter.positionMinimums(), PLAYER_NUMERIC_FIELDS, predicates);

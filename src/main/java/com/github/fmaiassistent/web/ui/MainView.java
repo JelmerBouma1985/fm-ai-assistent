@@ -1676,6 +1676,8 @@ public class MainView extends VerticalLayout {
         LongField askingMin = new LongField("Asking price min", playerFilter.askingPriceMin());
         LongField askingMax = new LongField("Asking price max", playerFilter.askingPriceMax());
         LongField salaryMax = new LongField("Weekly Salary max", playerFilter.salaryMax());
+        Checkbox transferListed = new Checkbox("Transfer listed only", playerFilter.transferListedOnly());
+        Checkbox loanListed = new Checkbox("Loan listed only", playerFilter.loanListedOnly());
         DatePicker contractFrom = new DatePicker("Contract end from");
         contractFrom.setValue(playerFilter.contractEndDateFrom());
         DatePicker contractTo = new DatePicker("Contract end to");
@@ -1688,6 +1690,7 @@ public class MainView extends VerticalLayout {
                 heightMin, heightMax,
                 club, salaryMax.field(),
                 askingMin.field(), askingMax.field(),
+                transferListed, loanListed,
                 contractFrom, contractTo,
                 caMin, caMax,
                 paMin, paMax,
@@ -1753,6 +1756,7 @@ public class MainView extends VerticalLayout {
                     currentRepMin, currentRepMax, homeRepMin, homeRepMax,
                     worldRepMin, worldRepMax, caMin, caMax, paMin, paMax,
                     askingMin, askingMax, salaryMax, contractFrom, contractTo,
+                    transferListed, loanListed,
                     selectedPositions, attributeFields, attributeLayout);
             if (next == null) {
                 return;
@@ -1794,6 +1798,7 @@ public class MainView extends VerticalLayout {
                     currentRepMin, currentRepMax, homeRepMin, homeRepMax,
                     worldRepMin, worldRepMax, caMin, caMax, paMin, paMax,
                     askingMin, askingMax, salaryMax, contractFrom, contractTo,
+                    transferListed, loanListed,
                     selectedPositions, attributeFields, attributeLayout);
             if (next == null) {
                 return;
@@ -1861,6 +1866,8 @@ public class MainView extends VerticalLayout {
             LongField salaryMax,
             DatePicker contractFrom,
             DatePicker contractTo,
+            Checkbox transferListed,
+            Checkbox loanListed,
             Map<String, PositionLevel> selectedPositions,
             Map<String, IntegerField> attributeFields,
             Div attributeLayout) {
@@ -1892,6 +1899,7 @@ public class MainView extends VerticalLayout {
                 contractFrom.getValue(), contractTo.getValue(),
                 askingMin.value(), askingMax.value(),
                 salaryMax.value(),
+                transferListed.getValue(), loanListed.getValue(),
                 selectedPositionMinimums(selectedPositions),
                 selectedAttributeMinimums(attributeFields));
     }
