@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -44,6 +45,11 @@ public class ShortlistFileService {
         if (playerUniqueIds == null || playerUniqueIds.isEmpty()) {
             throw new IllegalArgumentException("At least one player unique ID is required");
         }
+        List<Long> uniqueIds = playerUniqueIds.stream().distinct().toList();
+        if (uniqueIds.size() > FmfShortlistFile.MAX_EXPORT_PLAYERS) {
+            throw new IllegalArgumentException("A shortlist may contain at most "
+                    + FmfShortlistFile.MAX_EXPORT_PLAYERS + " players");
+        }
         Map<Long, PlayerEntity> byUniqueId = new LinkedHashMap<>();
         for (PlayerEntity player : players.findAllPlayerEntities()) {
             if (player.getUniqueId() != null && player.getUniqueId() > 0) {
@@ -56,7 +62,7 @@ public class ShortlistFileService {
         }
         List<PlayerEntity> selected = new ArrayList<>();
         List<Long> missing = new ArrayList<>();
-        for (Long uniqueId : playerUniqueIds.stream().distinct().toList()) {
+        for (Long uniqueId : uniqueIds) {
             PlayerEntity player = byUniqueId.get(uniqueId);
             if (player == null) {
                 missing.add(uniqueId);
@@ -68,17 +74,25 @@ public class ShortlistFileService {
             throw new IllegalArgumentException("Unknown FM27 player unique IDs in the loaded save: " + missing);
         }
 
-        byte[] bytes = fmf.write(shortlistName, selected.stream().map(PlayerEntity::getUniqueId).toList());
+        return createFromPlayers(shortlistName, selected);
+    }
+
+    public CreatedShortlist createFromPlayers(String shortlistName, List<PlayerEntity> selected) {
+        Map<Long, String> playerNames = new LinkedHashMap<>();
+        for (PlayerEntity player : selected) {
+            playerNames.putIfAbsent(player.getUniqueId(), player.getName());
+        }
+        List<Long> uniqueIds = new ArrayList<>(playerNames.keySet());
+        byte[] bytes = fmf.write(shortlistName, uniqueIds);
         try {
             Files.createDirectories(outputDirectory);
-            Path path = availablePath(outputDirectory, fileStem(shortlistName));
-            Files.write(path, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            Path path = writeFile(outputDirectory, fileStem(shortlistName), bytes);
             CreatedShortlist created = new CreatedShortlist(
                     shortlistName.strip(),
                     path.toAbsolutePath().normalize(),
                     bytes.length,
-                    selected.stream().map(PlayerEntity::getName).toList(),
-                    selected.stream().map(PlayerEntity::getUniqueId).toList(),
+                    playerNames.values().stream().toList(),
+                    List.copyOf(uniqueIds),
                     OffsetDateTime.now().toString());
             recent.addFirst(created);
             while (recent.size() > MAX_RECENT) {
@@ -103,12 +117,15 @@ public class ShortlistFileService {
         return List.copyOf(recent);
     }
 
-    private static Path availablePath(Path directory, String stem) {
+    private static Path writeFile(Path directory, String stem, byte[] bytes) throws IOException {
         Path candidate = directory.resolve(stem + ".fmf");
-        for (int suffix = 2; Files.exists(candidate); suffix++) {
-            candidate = directory.resolve(stem + "-" + suffix + ".fmf");
+        for (int suffix = 2; ; suffix++) {
+            try {
+                return Files.write(candidate, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            } catch (FileAlreadyExistsException exception) {
+                candidate = directory.resolve(stem + "-" + suffix + ".fmf");
+            }
         }
-        return candidate;
     }
 
     private static String fileStem(String shortlistName) {

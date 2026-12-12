@@ -13,23 +13,32 @@ import com.github.fmaiassistent.openrouter.OpenRouterConversationService;
 import com.github.fmaiassistent.repository.PlayerFilterCriteria;
 import com.github.fmaiassistent.service.*;
 import com.github.fmaiassistent.shortlist.FmfShortlistFile;
+import com.github.fmaiassistent.shortlist.ShortlistFileService;
 import com.github.fmaiassistent.snapshot.RefreshCoordinator;
 import com.github.fmaiassistent.snapshot.SnapshotStatusService;
 import com.github.fmaiassistent.tactic.TacticContext;
 import com.github.fmaiassistent.tactic.TacticContextService;
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.checkbox.Checkbox;
+import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.grid.GridSortOrder;
+import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.tabs.Tab;
 import com.vaadin.flow.component.tabs.Tabs;
+import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.data.provider.SortDirection;
 import com.vaadin.flow.data.provider.Query;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -37,12 +46,78 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class MainViewTest {
+
+    @Test
+    void createsShortlistFromThePlayersGridAfterNarrowingToTheExportLimit() throws Exception {
+        UI previousUi = UI.getCurrent();
+        UI ui = new UI();
+        ui.getInternals().setSession(mock(com.vaadin.flow.server.VaadinSession.class));
+        UI.setCurrent(ui);
+        try {
+            MainView view = view();
+            PlayerDatabaseService players = field(view, "players");
+            ShortlistFileService shortlists = field(view, "shortlistFiles");
+            Button createShortlist = field(view, "createShortlistButton");
+            var rows = LongStream.rangeClosed(1, 501)
+                    .mapToObj(id -> playerRow(java.util.Map.of("unique_id", id))).toList();
+            var page = PageRequest.of(0, 501, Sort.by("name"));
+            when(players.findPlayerPage(PlayerFilterCriteria.empty(), null, page)).thenReturn(new PageImpl<>(rows));
+
+            createShortlist.click();
+            ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+            assertFalse(ui.getChildren().anyMatch(component -> component instanceof Dialog dialog && dialog.isOpened()));
+            assertTrue(ui.getChildren().filter(Notification.class::isInstance)
+                    .anyMatch(component -> component.getElement().getProperty("text", "")
+                            .contains("500 players. Narrow the Players view")));
+            verifyNoInteractions(shortlists);
+
+            var narrowed = rows.subList(1, 501);
+            var ids = narrowed.stream().map(PlayerEntity::getUniqueId).toList();
+            var apply = MainView.class.getDeclaredMethod("applyShortlist", FmfShortlistFile.Shortlist.class);
+            apply.setAccessible(true);
+            apply.invoke(view, new FmfShortlistFile.Shortlist("Uploaded", 0, ids, List.of()));
+            Button filterButton = field(view, "filterButton");
+            filterButton.click();
+            ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+            var filterDialog = ui.getChildren().filter(Dialog.class::isInstance).map(Dialog.class::cast)
+                    .filter(Dialog::isOpened).findFirst().orElseThrow();
+            descendants(filterDialog).filter(Checkbox.class::isInstance).map(Checkbox.class::cast)
+                    .filter(checkbox -> "Transfer listed only".equals(checkbox.getLabel()))
+                    .findFirst().orElseThrow().setValue(true);
+            dialogFooterButton(filterDialog, "Apply filters").click();
+            when(players.findPlayerPage(argThat(PlayerFilterCriteria::transferListedOnly), eq(ids), eq(page)))
+                    .thenReturn(new PageImpl<>(narrowed));
+            when(shortlists.createFromPlayers("Targets", narrowed)).thenReturn(
+                    new ShortlistFileService.CreatedShortlist("Targets", Path.of("Targets.fmf"), 100, List.of(), ids, ""));
+
+            createShortlist.click();
+            ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+            var dialog = ui.getChildren().filter(Dialog.class::isInstance).map(Dialog.class::cast)
+                    .filter(Dialog::isOpened).findFirst().orElseThrow();
+            descendants(dialog).filter(TextField.class::isInstance).map(TextField.class::cast)
+                    .findFirst().orElseThrow().setValue("Targets");
+            dialogFooterButton(dialog, "Create").click();
+            verify(shortlists).createFromPlayers("Targets", narrowed);
+            assertFalse(dialog.isOpened());
+        } finally {
+            UI.setCurrent(previousUi);
+        }
+    }
+
+    private static Button dialogFooterButton(Dialog dialog, String label) {
+        return dialog.getFooter().getElement().getChildren().flatMap(element -> element.getComponent().stream())
+                .filter(Button.class::isInstance).map(Button.class::cast)
+                .filter(button -> label.equals(button.getText())).findFirst().orElseThrow();
+    }
 
     @Test
     void uploadedShortlistRestrictsTheGridUntilCleared() throws Exception {

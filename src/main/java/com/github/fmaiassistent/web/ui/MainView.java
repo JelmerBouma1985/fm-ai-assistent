@@ -48,6 +48,7 @@ import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.notification.Notification;
+import com.vaadin.flow.component.notification.NotificationVariant;
 import com.vaadin.flow.component.orderedlayout.FlexComponent;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
@@ -60,6 +61,7 @@ import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.component.dependency.CssImport;
 import com.vaadin.flow.data.provider.DataProvider;
+import com.vaadin.flow.data.provider.Query;
 import com.vaadin.flow.data.provider.QuerySortOrder;
 import com.vaadin.flow.data.provider.SortDirection;
 import com.vaadin.flow.router.PageTitle;
@@ -138,6 +140,7 @@ public class MainView extends VerticalLayout {
     private final Button settingsButton = new Button(VaadinIcon.COG.create());
     private final Button filterButton = new Button("Filter", VaadinIcon.FILTER.create());
     private final Button uploadShortlistButton = new Button("Upload shortlist", VaadinIcon.UPLOAD.create());
+    private final Button createShortlistButton = new Button("Create shortlist", VaadinIcon.DOWNLOAD.create());
     private final Button clearShortlistButton = new Button("Clear shortlist");
     private List<Long> shortlistPlayerIds;
     private String shortlistName;
@@ -353,6 +356,7 @@ public class MainView extends VerticalLayout {
         Div heading = new Div(workspaceSection, workspaceTitle, workspaceDescription);
         heading.addClassName("workspace-heading-copy");
         uploadShortlistButton.addClickListener(event -> openShortlistUploadDialog());
+        createShortlistButton.addClickListener(event -> openShortlistCreationDialog());
         clearShortlistButton.setVisible(false);
         clearShortlistButton.addClickListener(event -> {
             shortlistPlayerIds = null;
@@ -361,7 +365,8 @@ public class MainView extends VerticalLayout {
             updateStatus(null);
             showPlayers();
         });
-        HorizontalLayout actions = new HorizontalLayout(uploadShortlistButton, clearShortlistButton, filterButton);
+        HorizontalLayout actions = new HorizontalLayout(uploadShortlistButton, createShortlistButton,
+                clearShortlistButton, filterButton);
         actions.setAlignItems(Alignment.CENTER);
         actions.getStyle().set("flex-wrap", "wrap").set("justify-content", "flex-end");
         Div header = new Div(heading, actions);
@@ -416,6 +421,7 @@ public class MainView extends VerticalLayout {
         tabs.addSelectedChangeListener(event -> {
             updateWorkspaceHeading(event.getSelectedTab());
             uploadShortlistButton.setVisible(event.getSelectedTab() == playersTab);
+            createShortlistButton.setVisible(event.getSelectedTab() == playersTab);
             clearShortlistButton.setVisible(event.getSelectedTab() == playersTab && shortlistPlayerIds != null);
             filterButton.setVisible(event.getSelectedTab() == playersTab
                     || event.getSelectedTab() == staffTab
@@ -727,6 +733,47 @@ public class MainView extends VerticalLayout {
             status.setText("Filtered players " + players.countPlayers(activeFilter)
                     + " | Total players " + players.countPlayers());
         }
+    }
+
+    private void openShortlistCreationDialog() {
+        int maxPlayers = FmfShortlistFile.MAX_EXPORT_PLAYERS;
+        List<PlayerEntity> visiblePlayers = playersGrid.getDataProvider().fetch(new Query<>(
+                0, maxPlayers + 1, playersGrid.getDataCommunicator().getBackEndSorting(), null, null)).toList();
+        if (visiblePlayers.size() > maxPlayers) {
+            Notification.show("A shortlist can contain up to " + maxPlayers
+                    + " players. Narrow the Players view before exporting.", 6000, Notification.Position.TOP_CENTER)
+                    .addThemeVariants(NotificationVariant.LUMO_WARNING);
+            return;
+        }
+        if (visiblePlayers.isEmpty()) {
+            Notification.show("There are no players to export in the current view.", 4000, Notification.Position.TOP_CENTER);
+            return;
+        }
+
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Create shortlist");
+        TextField name = new TextField("Shortlist name");
+        name.setRequiredIndicatorVisible(true);
+        dialog.add(new VerticalLayout(new Span(visiblePlayers.size() + " players from the current view"), name));
+
+        Button create = new Button("Create", event -> {
+            if (name.getValue().isBlank()) {
+                name.setErrorMessage("Enter a shortlist name.");
+                name.setInvalid(true);
+                return;
+            }
+            try {
+                var shortlist = shortlistFiles.createFromPlayers(name.getValue(), visiblePlayers);
+                dialog.close();
+                Notification.show("Shortlist saved to " + shortlist.path(), 6000, Notification.Position.TOP_CENTER);
+            } catch (IllegalArgumentException | IllegalStateException exception) {
+                Notification.show(exception.getMessage(), 6000, Notification.Position.TOP_CENTER)
+                        .addThemeVariants(NotificationVariant.LUMO_ERROR);
+            }
+        });
+        create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        dialog.getFooter().add(new Button("Cancel", event -> dialog.close()), create);
+        dialog.open();
     }
 
     private void openShortlistUploadDialog() {

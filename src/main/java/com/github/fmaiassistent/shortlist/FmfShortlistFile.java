@@ -19,6 +19,7 @@ import java.util.List;
 
 @Component
 public class FmfShortlistFile {
+    public static final int MAX_EXPORT_PLAYERS = 500;
     private static final byte[] AFE_MAGIC = {2, 1, 'a', 'f', 'e', '.', 8, 0, 0};
     private static final byte[] CATALOG_MAGIC = {2, 1, 'f', 'm', 'f', '.', 8, 0, 0};
     private static final byte[] SHORTLIST_HEADER = {3, 1, 'f', 'l', 's', '.', 2, 0, 1};
@@ -270,10 +271,10 @@ public class FmfShortlistFile {
         if (uniqueIds == null || uniqueIds.isEmpty()) {
             throw new IllegalArgumentException("At least one player unique ID is required");
         }
-        if (uniqueIds.size() > MAX_PLAYERS) {
-            throw new IllegalArgumentException("A shortlist may contain at most " + MAX_PLAYERS + " players");
-        }
         List<Long> result = uniqueIds.stream().distinct().toList();
+        if (result.size() > MAX_EXPORT_PLAYERS) {
+            throw new IllegalArgumentException("A shortlist may contain at most " + MAX_EXPORT_PLAYERS + " players");
+        }
         if (result.stream().anyMatch(id -> id == null || id <= 0 || id > MAX_UNIQUE_ID)) {
             throw new IllegalArgumentException("Player unique IDs must be unsigned 32-bit values");
         }
