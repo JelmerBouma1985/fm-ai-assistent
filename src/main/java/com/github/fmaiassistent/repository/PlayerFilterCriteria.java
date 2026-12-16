@@ -31,13 +31,14 @@ public record PlayerFilterCriteria(
         Long salaryMax,
         boolean transferListedOnly,
         boolean loanListedOnly,
+        boolean withoutClubOnly,
         Map<String, Integer> positionMinimums,
         Map<String, Integer> attributeMinimums) {
     public static PlayerFilterCriteria empty() {
         return new PlayerFilterCriteria(
                 "", "", "", "", "", null, null, null, null, "", null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null,
-                false, false,
+                false, false, false,
                 Map.of(), Map.of());
     }
 
@@ -69,6 +70,7 @@ public record PlayerFilterCriteria(
                 && salaryMax == null
                 && !transferListedOnly
                 && !loanListedOnly
+                && !withoutClubOnly
                 && positionMinimums.isEmpty()
                 && attributeMinimums.isEmpty();
     }

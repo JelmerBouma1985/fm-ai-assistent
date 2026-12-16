@@ -38,6 +38,7 @@ import org.springframework.data.domain.Sort;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -55,6 +56,63 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class MainViewTest {
+
+    @Test
+    void withoutClubFilterCanBeAppliedSavedRestoredAndCleared() throws Exception {
+        UI previousUi = UI.getCurrent();
+        UI ui = scoutingUi();
+        try {
+            MainView view = view();
+            PlayerDatabaseService players = field(view, "players");
+            when(players.findClubs()).thenReturn(List.of("Test club"));
+            Button filters = field(view, "filterButton");
+            filters.click();
+            var dialog = scoutingDialog(ui, "Player filter");
+            var club = descendants(dialog).filter(com.vaadin.flow.component.combobox.ComboBox.class::isInstance)
+                    .map(component -> (com.vaadin.flow.component.combobox.ComboBox<String>) component)
+                    .filter(combo -> "Club".equals(combo.getLabel())).findFirst().orElseThrow();
+            club.setValue("Test club");
+            Checkbox withoutClub = descendants(dialog).filter(Checkbox.class::isInstance).map(Checkbox.class::cast)
+                    .filter(checkbox -> "Only players without a club".equals(checkbox.getLabel()))
+                    .findFirst().orElseThrow();
+            assertFalse(withoutClub.getValue());
+            withoutClub.setValue(true);
+            assertTrue(club.isEmpty());
+            assertFalse(club.isEnabled());
+            withoutClub.setValue(false);
+            assertTrue(club.isEnabled());
+            withoutClub.setValue(true);
+            descendants(dialog).filter(TextField.class::isInstance).map(TextField.class::cast)
+                    .filter(text -> "Set name".equals(text.getLabel())).findFirst().orElseThrow().setValue("Free agents");
+            descendants(dialog).filter(Button.class::isInstance).map(Button.class::cast)
+                    .filter(button -> "Save".equals(button.getText())).findFirst().orElseThrow().click();
+            footerButton(dialog, "Apply filters").click();
+            PlayerFilterCriteria active = field(view, "playerFilter");
+            assertTrue(active.withoutClubOnly());
+            assertTrue(active.club() == null || active.club().isBlank());
+            Map<String, PlayerFilterCriteria> saved = field(view, "savedPlayerFilters");
+            assertTrue(saved.get("Free agents").withoutClubOnly());
+            filters.click();
+            dialog = scoutingDialog(ui, "Player filter");
+            assertTrue(descendants(dialog).filter(Checkbox.class::isInstance).map(Checkbox.class::cast)
+                    .filter(checkbox -> "Only players without a club".equals(checkbox.getLabel()))
+                    .findFirst().orElseThrow().getValue());
+            footerButton(dialog, "Clear").click();
+            active = field(view, "playerFilter");
+            assertFalse(active.withoutClubOnly());
+            filters.click();
+            dialog = scoutingDialog(ui, "Player filter");
+            descendants(dialog).filter(com.vaadin.flow.component.combobox.ComboBox.class::isInstance)
+                    .map(component -> (com.vaadin.flow.component.combobox.ComboBox<String>) component)
+                    .filter(combo -> "Saved sets".equals(combo.getLabel())).findFirst().orElseThrow().setValue("Free agents");
+            descendants(dialog).filter(Button.class::isInstance).map(Button.class::cast)
+                    .filter(button -> "Load".equals(button.getText())).findFirst().orElseThrow().click();
+            active = field(view, "playerFilter");
+            assertTrue(active.withoutClubOnly());
+        } finally {
+            UI.setCurrent(previousUi);
+        }
+    }
 
     @Test
     void bulkScoutingUsesOnlyPlayersMatchingTheUploadedShortlistAndCurrentFilter() throws Exception {
@@ -104,7 +162,7 @@ class MainViewTest {
             when(scouting.isSupported()).thenReturn(true);
             var filter = new com.github.fmaiassistent.repository.PlayerFilterCriteria(
                     "Abel", "", "", "", "", null, null, null, null, "", null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, false, false, java.util.Map.of(), java.util.Map.of());
+                    null, null, null, null, null, null, null, null, null, false, false, false, java.util.Map.of(), java.util.Map.of());
             Field filterField = MainView.class.getDeclaredField("playerFilter");
             filterField.setAccessible(true);
             filterField.set(view, filter);
@@ -286,7 +344,7 @@ class MainViewTest {
             prepareBulkScouting(view, 101, true);
             var captured = new com.github.fmaiassistent.repository.PlayerFilterCriteria(
                     "Abel", "", "", "", "", null, null, null, null, "", null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null, false, false, java.util.Map.of(), java.util.Map.of());
+                    null, null, null, null, null, null, null, null, null, false, false, false, java.util.Map.of(), java.util.Map.of());
             var filter = MainView.class.getDeclaredField("playerFilter");
             filter.setAccessible(true);
             filter.set(view, captured);
@@ -1053,6 +1111,7 @@ class MainViewTest {
                 new MainView.LongField("Weekly Salary max", null),
                 contractFrom, contractTo,
                 new Checkbox("Transfer listed only", true), new Checkbox("Loan listed only", false),
+                new Checkbox("Only players without a club", false),
                 java.util.Map.of(), new java.util.LinkedHashMap<>(), new com.vaadin.flow.component.html.Div());
 
         assertEquals("Haaland", criteria.name());
@@ -1065,6 +1124,7 @@ class MainViewTest {
         assertEquals(5_000_000L, criteria.askingPriceMin());
         assertTrue(criteria.transferListedOnly());
         assertFalse(criteria.loanListedOnly());
+        assertFalse(criteria.withoutClubOnly());
     }
 
     private static com.github.fmaiassistent.domain.entity.PlayerEntity playerRow(java.util.Map<String, Object> values) {

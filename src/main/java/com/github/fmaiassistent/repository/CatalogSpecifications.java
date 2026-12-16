@@ -52,6 +52,15 @@ public final class CatalogSpecifications {
             equalIgnoreCase(builder, joins.playingCompetition().get("nation"), filter.playingNation(), predicates);
             equalIgnoreCase(builder, joins.playingCompetition().get("name"), filter.playingCompetition(), predicates);
             club(builder, root, joins.registeredClub(), joins.playingClub(), filter.club(), predicates);
+            if (filter.withoutClubOnly()) {
+                predicates.add(builder.isNull(root.get("clubEntity")));
+                predicates.add(builder.isNull(root.get("playingClubEntity")));
+                for (String field : List.of("club", "playingClub")) {
+                    predicates.add(builder.or(
+                            builder.isNull(root.get(field)),
+                            builder.equal(builder.trim(root.get(field)), "")));
+                }
+            }
             equalIgnoreCase(builder, root.get("nationality"), filter.nationality(), predicates);
             integerRange(builder, root.get("age"), filter.ageMin(), filter.ageMax(), predicates);
             integerRange(builder, root.get("heightCm"), filter.heightMin(), filter.heightMax(), predicates);

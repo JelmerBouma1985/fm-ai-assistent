@@ -7,6 +7,7 @@
 - add loan/transfer listed filters in player filter UI
 - Upload a shortlist in the Players view
 - Export a shortlist from the Players view
+- Filter added to only show players without a club
 - Support for steam build 27314995
 
 ### Bugfixes

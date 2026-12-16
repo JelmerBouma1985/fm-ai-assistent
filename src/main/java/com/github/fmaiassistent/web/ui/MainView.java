@@ -1934,6 +1934,14 @@ public class MainView extends VerticalLayout {
         ComboBox<String> playingNation = comboBox("Playing nation", players.findPlayingNations(), playerFilter.playingNation());
         ComboBox<String> playingCompetition = comboBox("Playing competition", players.findPlayingCompetitions(), playerFilter.playingCompetition());
         ComboBox<String> club = comboBox("Club", players.findClubs(), playerFilter.club());
+        Checkbox withoutClub = new Checkbox("Only players without a club", playerFilter.withoutClubOnly());
+        club.setEnabled(!withoutClub.getValue());
+        withoutClub.addValueChangeListener(event -> {
+            if (event.getValue()) {
+                club.clear();
+            }
+            club.setEnabled(!event.getValue());
+        });
         ComboBox<String> nationality = comboBox("Nationality", competitions.findNations(), playerFilter.nationality());
         nationality.setValue(nullSafeValue(playerFilter.nationality()));
 
@@ -1966,7 +1974,8 @@ public class MainView extends VerticalLayout {
                 playingNation, playingCompetition,
                 ageMin, ageMax,
                 heightMin, heightMax,
-                club, salaryMax.field(),
+                club, withoutClub,
+                nationality, salaryMax.field(),
                 askingMin.field(), askingMax.field(),
                 transferListed, loanListed,
                 contractFrom, contractTo,
@@ -1974,8 +1983,7 @@ public class MainView extends VerticalLayout {
                 paMin, paMax,
                 currentRepMin, currentRepMax,
                 homeRepMin, homeRepMax,
-                worldRepMin, worldRepMax,
-                nationality
+                worldRepMin, worldRepMax
                 );
         basicFilters.setResponsiveSteps(
                 new FormLayout.ResponsiveStep("0", 1),
@@ -2034,7 +2042,7 @@ public class MainView extends VerticalLayout {
                     currentRepMin, currentRepMax, homeRepMin, homeRepMax,
                     worldRepMin, worldRepMax, caMin, caMax, paMin, paMax,
                     askingMin, askingMax, salaryMax, contractFrom, contractTo,
-                    transferListed, loanListed,
+                    transferListed, loanListed, withoutClub,
                     selectedPositions, attributeFields, attributeLayout);
             if (next == null) {
                 return;
@@ -2076,7 +2084,7 @@ public class MainView extends VerticalLayout {
                     currentRepMin, currentRepMax, homeRepMin, homeRepMax,
                     worldRepMin, worldRepMax, caMin, caMax, paMin, paMax,
                     askingMin, askingMax, salaryMax, contractFrom, contractTo,
-                    transferListed, loanListed,
+                    transferListed, loanListed, withoutClub,
                     selectedPositions, attributeFields, attributeLayout);
             if (next == null) {
                 return;
@@ -2146,6 +2154,7 @@ public class MainView extends VerticalLayout {
             DatePicker contractTo,
             Checkbox transferListed,
             Checkbox loanListed,
+            Checkbox withoutClub,
             Map<String, PositionLevel> selectedPositions,
             Map<String, IntegerField> attributeFields,
             Div attributeLayout) {
@@ -2165,7 +2174,7 @@ public class MainView extends VerticalLayout {
                 gender.getValue(),
                 playingNation.getValue(),
                 playingCompetition.getValue(),
-                club.getValue(),
+                withoutClub.getValue() ? "" : club.getValue(),
                 ageMin.getValue(), ageMax.getValue(),
                 heightMin.getValue(), heightMax.getValue(),
                 nationality.getValue(),
@@ -2177,7 +2186,7 @@ public class MainView extends VerticalLayout {
                 contractFrom.getValue(), contractTo.getValue(),
                 askingMin.value(), askingMax.value(),
                 salaryMax.value(),
-                transferListed.getValue(), loanListed.getValue(),
+                transferListed.getValue(), loanListed.getValue(), withoutClub.getValue(),
                 selectedPositionMinimums(selectedPositions),
                 selectedAttributeMinimums(attributeFields));
     }
