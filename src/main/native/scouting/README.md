@@ -92,3 +92,33 @@ resets its cached category byte to0; the canonical profile report remains100/5.
 FM's native recruitment feed keeps up to100 entries and evicts the oldest when
 adding beyond that capacity. The companion does not change that engine limit;
 individual player profile reports remain a separate collection.
+
+## Linux / Proton transport
+
+`proton_transport.c` supplies the Win32 transport from inside the running game's
+Wine prefix. Linux Java still resolves the manager, scout and players, validates
+the exact module profile, builds the existing control block, and independently
+verifies the resulting report through `/proc/PID/mem`. No FM offsets or report
+algorithms are duplicated in the transport. The helper loads the same relocated
+bridge image as Windows, performs installation/removal on remote helper threads,
+and dispatches generation on FM's window thread with `SendMessageTimeoutW`.
+
+Rebuild the reviewed hex resource with MinGW-w64:
+
+```sh
+python3 src/main/native/scouting/build_proton_transport.py
+```
+
+The application verifies the resource hash and extracts the PE into a private
+temporary directory. No compiler is needed on the user's machine. The helper
+is reused per Linux PID and process start time. It requires exactly one FM
+process in the prefix and checks its game-module base against the Linux reader
+before allocating. Failures after dispatch or uncertain exchanges poison the session until FM exits;
+the callback code and control page remain allocated until FM exits even if Java
+or its helper stops. The game's Wine executable and prefix are auto-detected;
+`fmaiassistent.scouting.wine` and `fmaiassistent.scouting.wineprefix` override them.
+
+Live Linux verification on Steam build 27314995 created Kevin Busk Andreasen's
+report (UID 27084749) with Cem Tuncel, then replaced it in 20/20 mode. The shared
+opt-in live test verified exactly one profile report and one recruitment copy,
+100-percent knowledge, JCA 20 and restoration of the original judgement bytes.

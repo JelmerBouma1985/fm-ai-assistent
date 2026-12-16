@@ -11,7 +11,7 @@ import java.util.HexFormat;
 import java.util.Properties;
 
 /** Reproducible, import-free Windows x64 helper; no compiler is needed at runtime. */
-final class ScoutingBridgeImage {
+public final class ScoutingBridgeImage {
     private final Properties properties;
     private final byte[] image;
 
@@ -20,7 +20,7 @@ final class ScoutingBridgeImage {
         this.image = image;
     }
 
-    static ScoutingBridgeImage load() throws IOException {
+    public static ScoutingBridgeImage load() throws IOException {
         try (InputStream input = ScoutingBridgeImage.class.getResourceAsStream(
                 "/native/scouting/scouting-bridge.properties")) {
             if (input == null) throw new IOException("The scouting bridge resource is missing");
@@ -39,9 +39,9 @@ final class ScoutingBridgeImage {
         }
     }
 
-    int size() { return image.length; }
+    public int size() { return image.length; }
 
-    int offset(String symbol) throws IOException {
+    public int offset(String symbol) throws IOException {
         try {
             int offset = Integer.parseInt(properties.getProperty(symbol));
             if (offset < 0 || offset > image.length - 8) throw new NumberFormatException();
@@ -51,7 +51,7 @@ final class ScoutingBridgeImage {
         }
     }
 
-    byte[] relocate(long base, long control) throws IOException {
+    public byte[] relocate(long base, long control) throws IOException {
         ByteBuffer bytes = ByteBuffer.wrap(image.clone()).order(ByteOrder.LITTLE_ENDIAN);
         String relocations = properties.getProperty("relocations", "");
         if (!relocations.isBlank()) {

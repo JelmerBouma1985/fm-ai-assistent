@@ -3,7 +3,7 @@ package com.github.fmaiassistent.service;
 import com.github.fmaiassistent.domain.enums.ScoutingMode;
 import com.github.fmaiassistent.memory.FmMemoryAccess;
 import com.github.fmaiassistent.repository.PlayerFilterCriteria;
-import com.github.fmaiassistent.windows.scouting.WindowsScoutingWriter;
+import com.github.fmaiassistent.scouting.ScoutingWriter;
 import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Service;
 
@@ -23,14 +23,14 @@ public class ScoutReportService {
     private final PlayerDatabaseService players;
     private final ScoutSettingsService settings;
     private final DatabaseLoadAllService loader;
-    private final WindowsScoutingWriter writer;
+    private final ScoutingWriter writer;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().name("fm-scouting", 0).factory());
     private final AtomicReference<Job> active = new AtomicReference<>();
     private final AtomicReference<Progress> progress = new AtomicReference<>(new Progress(0, 0, ""));
 
     public ScoutReportService(PlayerDatabaseService players, ScoutSettingsService settings,
-                              DatabaseLoadAllService loader, WindowsScoutingWriter writer) {
+                              DatabaseLoadAllService loader, ScoutingWriter writer) {
         this.players = players;
         this.settings = settings;
         this.loader = loader;
@@ -83,7 +83,7 @@ public class ScoutReportService {
     private CompletableFuture<Result> submit(Supplier<List<Long>> targets) {
         if (!isSupported()) {
             return CompletableFuture.failedFuture(new IllegalStateException(
-                    "Creating scout reports is currently supported on Windows only"));
+                    "Creating scout reports requires 64-bit Windows or Linux with Proton"));
         }
         CompletableFuture<Result> future = new CompletableFuture<>();
         Job job = new Job(future, new AtomicBoolean());
@@ -113,9 +113,9 @@ public class ScoutReportService {
                 result = new Result(0, 0, skipped, job.cancelled().get());
             } else {
                 progress.set(new Progress(0, ids.size(), "Waiting for Football Manager memory access"));
-                WindowsScoutingWriter.Result written = FmMemoryAccess.exclusive(() -> {
+                ScoutingWriter.Result written = FmMemoryAccess.exclusive(() -> {
                     if (job.cancelled().get()) {
-                        return new WindowsScoutingWriter.Result(ids.size(), 0, 0, "", true);
+                        return new ScoutingWriter.Result(ids.size(), 0, 0, "", true);
                     }
                     int pid = loader.detectFmPid();
                     progress.set(new Progress(0, ids.size(), "Preparing scout reports"));

@@ -1,4 +1,4 @@
-package com.github.fmaiassistent.windows.scouting;
+package com.github.fmaiassistent.scouting;
 
 import com.github.fmaiassistent.exporter.PlayerSnapshotValidator;
 import com.github.fmaiassistent.memory.ProcessMemoryReader;
@@ -13,26 +13,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-class WindowsScoutingWriterTest {
+class ScoutingWriterTest {
     @Test
     void picksCombinedBestWithBalancedJudgementAndStableTieBreak() throws Exception {
-        var best = new WindowsScoutingWriter.Scout(2, 10, 20, 90, 90, 14, "Best");
-        var uneven = new WindowsScoutingWriter.Scout(3, 10, 20, 100, 80, 44, "Uneven");
-        var weaker = new WindowsScoutingWriter.Scout(1, 10, 20, 85, 85, 44, "Weaker");
-        assertThat(WindowsScoutingWriter.bestScout(List.of(weaker, uneven, best))).isEqualTo(best);
-        assertThatThrownBy(() -> WindowsScoutingWriter.bestScout(List.of()))
+        var best = new ScoutingWriter.Scout(2, 10, 20, 90, 90, 14, "Best");
+        var uneven = new ScoutingWriter.Scout(3, 10, 20, 100, 80, 44, "Uneven");
+        var weaker = new ScoutingWriter.Scout(1, 10, 20, 85, 85, 44, "Weaker");
+        assertThat(ScoutingWriter.bestScout(List.of(weaker, uneven, best))).isEqualTo(best);
+        assertThatThrownBy(() -> ScoutingWriter.bestScout(List.of()))
                 .isInstanceOf(IOException.class).hasMessageContaining("no supported scout");
     }
 
     @Test
     void carriesModeAndAllNativeOffsetsIntoCallbackWithoutChangingBestScout() throws Exception {
-        var scout = new WindowsScoutingWriter.Scout(22, 1000, 744, 70, 80, 14, "Scout");
-        var context = new WindowsScoutingWriter.Context(5000, 33, 3912, 6000, 7000, 100,
+        var scout = new ScoutingWriter.Scout(22, 1000, 744, 70, 80, 14, "Scout");
+        var context = new ScoutingWriter.Context(5000, 33, 3912, 6000, 7000, 100,
                 scout, java.util.Map.of());
-        var target = new WindowsScoutingWriter.Target(44, 8000, 7352, 4);
+        var target = new ScoutingWriter.Target(44, 8000, 7352, 4);
         var layout = ScoutingReportLayout.current();
-        long[] ordinary = WindowsScoutingWriter.control(context, target, false, 0x7FFB87F40000L, layout);
-        long[] perfect = WindowsScoutingWriter.control(context, target, true, 0x7FFB87F40000L, layout);
+        long[] ordinary = ScoutingWriter.control(context, target, false, 0x7FFB87F40000L, layout);
+        long[] perfect = ScoutingWriter.control(context, target, true, 0x7FFB87F40000L, layout);
         assertThat(ordinary[23]).isZero();
         assertThat(perfect[23]).isEqualTo(1);
         assertThat(perfect[17]).isEqualTo(ordinary[17]).isEqualTo(scout.complete());
@@ -73,11 +73,11 @@ class WindowsScoutingWriterTest {
     void completionRequiresRestoredJudgementAndCorrectPlayerOwner() throws Exception {
         var reader = mock(ProcessMemoryReader.class);
         var layout = ScoutingReportLayout.current();
-        var scout = new WindowsScoutingWriter.Scout(22, 1000, 744, 70, 80, 14, "Scout");
-        var context = new WindowsScoutingWriter.Context(5000, 33, 3912, 6000, 7000, 100,
+        var scout = new ScoutingWriter.Scout(22, 1000, 744, 70, 80, 14, "Scout");
+        var context = new ScoutingWriter.Context(5000, 33, 3912, 6000, 7000, 100,
                 scout, java.util.Map.of());
-        var target = new WindowsScoutingWriter.Target(44, 8000, 7352, 4);
-        long[] state = WindowsScoutingWriter.control(context, target, true, 0, layout);
+        var target = new ScoutingWriter.Target(44, 8000, 7352, 4);
+        long[] state = ScoutingWriter.control(context, target, true, 0, layout);
         state[9] = 2; state[54] = 1; state[29] = 1; state[24] = 9000; state[28] = 0x5046; state[31] = 1; state[30] = 20;
         when(reader.readU16(scout.complete() + layout.judgementRel())).thenReturn(0x5046);
         when(reader.readU64(9000)).thenReturn(target.person());
@@ -95,15 +95,15 @@ class WindowsScoutingWriterTest {
         when(reader.readU64(13000 + layout.tagTeamRel())).thenReturn(context.team());
         when(reader.readU8(13000 + layout.percentRel())).thenReturn(100);
         when(reader.readU8(14000 + layout.extraJcaRel())).thenReturn(20);
-        WindowsScoutingWriter.verifyCompleted(reader, context, target, state, layout);
+        ScoutingWriter.verifyCompleted(reader, context, target, state, layout);
         when(reader.readU16(scout.complete() + layout.judgementRel())).thenReturn(0x6464);
-        assertThatThrownBy(() -> WindowsScoutingWriter.verifyCompleted(reader, context, target, state, layout))
+        assertThatThrownBy(() -> ScoutingWriter.verifyCompleted(reader, context, target, state, layout))
                 .isInstanceOf(IOException.class).hasMessageContaining("verification failed");
     }
 
     @Test
     void cancellationBeforeResolutionDoesNotOpenAnyNativeSessionOrEmitProgress() throws Exception {
-        var writer = new WindowsScoutingWriter() { @Override public boolean isSupported() { return true; } };
+        var writer = new ScoutingWriter() { @Override public boolean isSupported() { return true; } };
         var result = writer.scout(-1, List.of(123L), true,
                 (done, total) -> { throw new AssertionError("Cancelled before native resolution"); }, () -> true);
         assertThat(result.cancelled()).isTrue();
@@ -123,10 +123,10 @@ class WindowsScoutingWriterTest {
             when(reader.readU64(person - displacement + layout.playerVbtableRel())).thenReturn(vbtable);
             when(reader.readI32(vbtable + layout.playerVbtablePersonRel()))
                     .thenReturn(displacement - layout.playerVbtableRel());
-            assertThat(WindowsScoutingWriter.playerComplete(reader, person, layout)).isEqualTo(person - displacement);
+            assertThat(ScoutingWriter.playerComplete(reader, person, layout)).isEqualTo(person - displacement);
         }
         when(reader.readI32(vbtable + layout.playerVbtablePersonRel())).thenReturn(123);
-        assertThatThrownBy(() -> WindowsScoutingWriter.playerComplete(reader, person, layout))
+        assertThatThrownBy(() -> ScoutingWriter.playerComplete(reader, person, layout))
                 .isInstanceOf(IOException.class).hasMessageContaining("player interface");
     }
 }

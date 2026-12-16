@@ -1,10 +1,12 @@
-package com.github.fmaiassistent.windows.scouting;
+package com.github.fmaiassistent.scouting;
 
 import com.github.fmaiassistent.exporter.PlayerSnapshotValidator;
 import com.github.fmaiassistent.linux.FmMemoryStrings;
 import com.github.fmaiassistent.memory.ProcessMemoryReader;
 import com.github.fmaiassistent.memory.ScoutingReportLayout;
-import com.github.fmaiassistent.windows.WindowsProcessReader;
+import com.github.fmaiassistent.memory.ProcessReaders;
+import com.github.fmaiassistent.linux.scouting.LinuxScoutingSession;
+import com.github.fmaiassistent.windows.scouting.WindowsScoutingSession;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -24,10 +26,11 @@ import java.util.function.BooleanSupplier;
 
 /** Creates genuine FM-owned reports, one short transaction on FM's window thread per player. */
 @Component
-public class WindowsScoutingWriter {
+public class ScoutingWriter {
     public boolean isSupported() {
-        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows")
-                && com.sun.jna.Native.POINTER_SIZE == Long.BYTES;
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        return (os.startsWith("windows") || os.startsWith("linux"))
+                && com.sun.jna.Native.POINTER_SIZE == Long.BYTES && com.sun.jna.Platform.isIntel();
     }
 
     public synchronized Result scout(int pid, List<Long> playerUids, boolean perfectJudgement,
@@ -37,7 +40,7 @@ public class WindowsScoutingWriter {
 
     public synchronized Result scout(int pid, List<Long> playerUids, boolean perfectJudgement,
                                      BiConsumer<Integer, Integer> progress, BooleanSupplier cancelled) throws IOException {
-        if (!isSupported()) throw new IOException("Creating scout reports requires 64-bit Windows");
+        if (!isSupported()) throw new IOException("Creating scout reports requires 64-bit Windows or Linux with Proton");
         List<Long> ids = List.copyOf(playerUids);
         if (ids.stream().anyMatch(uid -> uid == null || uid <= 0 || uid > 0xffff_ffffL)
                 || new HashSet<>(ids).size() != ids.size()) {
@@ -47,8 +50,8 @@ public class WindowsScoutingWriter {
         int created = 0;
         int updated = 0;
         if (cancelled.getAsBoolean()) return new Result(ids.size(), 0, 0, "", true);
-        try (WindowsScoutingSession session = new WindowsScoutingSession(pid);
-             ProcessMemoryReader reader = new WindowsProcessReader(pid)) {
+        try (ScoutingSession session = openSession(pid);
+             ProcessMemoryReader reader = ProcessReaders.open(pid)) {
             ScoutingReportLayout layout = session.layout();
             Context context = resolve(reader, session.base(), new HashSet<>(ids), layout);
             progress.accept(0, ids.size());
@@ -69,6 +72,11 @@ public class WindowsScoutingWriter {
             throw new IOException("Scouting stopped after " + (created + updated) + " of " + ids.size()
                     + " players. " + exception.getMessage(), exception);
         }
+    }
+
+    protected ScoutingSession openSession(int pid) throws IOException {
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows")
+                ? new WindowsScoutingSession(pid) : new LinuxScoutingSession(pid);
     }
 
     static Context resolve(ProcessMemoryReader reader, long base, Set<Long> requested,

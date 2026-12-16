@@ -3,7 +3,7 @@ package com.github.fmaiassistent.service;
 import com.github.fmaiassistent.domain.entity.PlayerEntity;
 import com.github.fmaiassistent.domain.enums.ScoutingMode;
 import com.github.fmaiassistent.repository.PlayerFilterCriteria;
-import com.github.fmaiassistent.windows.scouting.WindowsScoutingWriter;
+import com.github.fmaiassistent.scouting.ScoutingWriter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -24,7 +24,7 @@ class ScoutReportServiceTest {
     private final PlayerDatabaseService players = mock(PlayerDatabaseService.class);
     private final ScoutSettingsService settings = mock(ScoutSettingsService.class);
     private final DatabaseLoadAllService loader = mock(DatabaseLoadAllService.class);
-    private final WindowsScoutingWriter writer = mock(WindowsScoutingWriter.class);
+    private final ScoutingWriter writer = mock(ScoutingWriter.class);
     private final ScoutReportService service = new ScoutReportService(players, settings, loader, writer);
 
     @AfterEach
@@ -45,7 +45,7 @@ class ScoutReportServiceTest {
         List<PlayerEntity> rows = List.of(player(41L), player(42L), player(41L), player(null));
         when(players.findPlayerEntities(filter)).thenReturn(rows);
         when(writer.scout(eq(123), eq(List.of(41L, 42L)), eq(false), any(), any()))
-                .thenReturn(new WindowsScoutingWriter.Result(2, 1, 1, "Club scout"));
+                .thenReturn(new ScoutingWriter.Result(2, 1, 1, "Club scout"));
 
         assertThat(service.scoutFiltered(filter).get(3, TimeUnit.SECONDS))
                 .isEqualTo(new ScoutReportService.Result(1, 1, 1));
@@ -64,7 +64,7 @@ class ScoutReportServiceTest {
             update.accept(1, 1);
             assertThat(service.progress().completed()).isEqualTo(1);
             assertThat(service.progress().total()).isEqualTo(1);
-            return new WindowsScoutingWriter.Result(1, 1, 0, "Club scout");
+            return new ScoutingWriter.Result(1, 1, 0, "Club scout");
         });
 
         assertThat(service.scoutPlayer(67288450L).get(3, TimeUnit.SECONDS).created()).isEqualTo(1);
@@ -93,7 +93,7 @@ class ScoutReportServiceTest {
         assertThatThrownBy(() -> first.get(3, TimeUnit.SECONDS)).hasRootCauseMessage("FM closed");
         assertThat(service.isRunning()).isFalse();
         assertThat(service.progress().message()).contains("0 of 1", "FM closed");
-        doReturn(new WindowsScoutingWriter.Result(1, 0, 1, "Club scout"))
+        doReturn(new ScoutingWriter.Result(1, 0, 1, "Club scout"))
                 .when(writer).scout(anyInt(), anyList(), anyBoolean(), any(), any());
         assertThat(service.scoutPlayer(2).get(3, TimeUnit.SECONDS).updated()).isEqualTo(1);
     }
@@ -111,7 +111,7 @@ class ScoutReportServiceTest {
     @Test
     void unsupportedPlatformFailsBeforeReadingSettingsOrPlayers() {
         assertThatThrownBy(() -> service.scoutPlayer(1).join())
-                .hasRootCauseMessage("Creating scout reports is currently supported on Windows only");
+                .hasRootCauseMessage("Creating scout reports requires 64-bit Windows or Linux with Proton");
         verifyNoInteractions(settings, players, loader);
     }
 
@@ -133,7 +133,7 @@ class ScoutReportServiceTest {
             entered.countDown();
             assertThat(finishCurrent.await(3, TimeUnit.SECONDS)).isTrue();
             assertThat(cancelled.getAsBoolean()).isTrue();
-            return new WindowsScoutingWriter.Result(1, 1, 0, "Club scout", true);
+            return new ScoutingWriter.Result(1, 1, 0, "Club scout", true);
         });
         assertThat(service.cancel()).isFalse();
         var future = service.scoutPlayer(1);
@@ -152,7 +152,7 @@ class ScoutReportServiceTest {
         // A fresh request must never inherit the previous job's cancellation flag.
         doAnswer(call -> {
             assertThat(((BooleanSupplier) call.getArgument(4)).getAsBoolean()).isFalse();
-            return new WindowsScoutingWriter.Result(1, 0, 1, "Club scout");
+            return new ScoutingWriter.Result(1, 0, 1, "Club scout");
         }).when(writer).scout(anyInt(), anyList(), anyBoolean(), any(), any());
         assertThat(service.scoutPlayer(2).get(3, TimeUnit.SECONDS).cancelled()).isFalse();
     }

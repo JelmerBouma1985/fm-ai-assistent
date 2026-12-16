@@ -1,4 +1,6 @@
-package com.github.fmaiassistent.windows.scouting;
+package com.github.fmaiassistent.scouting;
+
+import com.github.fmaiassistent.windows.scouting.ScoutingBridgeImage;
 
 import com.github.fmaiassistent.memory.ScoutingReportLayout;
 import com.sun.jna.Callback;
@@ -152,11 +154,11 @@ class ScoutingBridgeNativeTest {
             assertThat(allocation).isNotNull(); code = address(allocation);
             byte[] bytes = image.relocate(code, address(control)); allocation.write(0, bytes, 0, bytes.length);
             var layout = ScoutingReportLayout.current();
-            var scout = new WindowsScoutingWriter.Scout(22, address(staff) + 0x100, address(staff), 70, 80, 14, "Scout");
-            var context = new WindowsScoutingWriter.Context(address(human) + 0x440, 33, address(human),
+            var scout = new ScoutingWriter.Scout(22, address(staff) + 0x100, address(staff), 70, 80, 14, "Scout");
+            var context = new ScoutingWriter.Context(address(human) + 0x440, 33, address(human),
                     address(team), 7777, 100, scout, java.util.Map.of());
-            var target = new WindowsScoutingWriter.Target(44, address(player) + 0x288, address(player), 4);
-            long[] state = WindowsScoutingWriter.control(context, target, false, address(base), layout);
+            var target = new ScoutingWriter.Target(44, address(player) + 0x288, address(player), 4);
+            long[] state = ScoutingWriter.control(context, target, false, address(base), layout);
             for (int index = 0; index < state.length; index++) slot(index, state[index]);
             slot(32, 0); slot(33, 8); slot(79, 16); base.setInt(16, -1000);
             slot(70, address(poolManager) - address(base));

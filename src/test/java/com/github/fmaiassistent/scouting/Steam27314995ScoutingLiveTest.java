@@ -1,4 +1,4 @@
-package com.github.fmaiassistent.windows.scouting;
+package com.github.fmaiassistent.scouting;
 
 import com.github.fmaiassistent.linux.FmOffsets;
 import com.github.fmaiassistent.memory.NativeModuleProfile;
@@ -28,11 +28,11 @@ class Steam27314995ScoutingLiveTest {
         assertThat(pid).isPositive();
         assertThat(uid).isPositive();
         var layout = ScoutingReportLayout.forModule(NativeModuleProfile.STEAM_27314995_SHA256);
-        var writer = new WindowsScoutingWriter();
+        var writer = new ScoutingWriter();
         try (var reader = ProcessReaders.open(pid)) {
             long base = FmOffsets.findGamePluginBase(reader);
             assertThat(FmOffsets.moduleProfile(reader, base)).isEqualTo(NativeModuleProfile.STEAM_27314995_SHA256);
-            var context = WindowsScoutingWriter.resolve(reader, base, Set.of(uid), layout);
+            var context = ScoutingWriter.resolve(reader, base, Set.of(uid), layout);
             var target = context.targets().get(uid);
             int judgement = reader.readU16(context.scout().complete() + layout.judgementRel());
             var before = reports(reader, context, target, layout);
@@ -53,7 +53,7 @@ class Steam27314995ScoutingLiveTest {
     }
 
     private static List<Map<String, Object>> verify(ProcessMemoryReader reader,
-            WindowsScoutingWriter.Context context, WindowsScoutingWriter.Target target,
+            ScoutingWriter.Context context, ScoutingWriter.Target target,
             ScoutingReportLayout layout, int judgement, boolean perfect) throws Exception {
         assertThat(reader.readU16(context.scout().complete() + layout.judgementRel())).isEqualTo(judgement);
         var reports = reports(reader, context, target, layout);
@@ -78,7 +78,7 @@ class Steam27314995ScoutingLiveTest {
     }
 
     private static List<Map<String, Object>> reports(ProcessMemoryReader reader,
-            WindowsScoutingWriter.Context context, WindowsScoutingWriter.Target target,
+            ScoutingWriter.Context context, ScoutingWriter.Target target,
             ScoutingReportLayout layout) throws Exception {
         var reports = new ArrayList<Map<String, Object>>();
         for (long tag : pointers(reader, context.human() + layout.reportsRel())) {
@@ -90,7 +90,7 @@ class Steam27314995ScoutingLiveTest {
     }
 
     private static Map<String, Object> report(ProcessMemoryReader reader, long tag,
-            WindowsScoutingWriter.Context context, ScoutingReportLayout layout) throws Exception {
+            ScoutingWriter.Context context, ScoutingReportLayout layout) throws Exception {
         assertThat(reader.readU64(tag + layout.tagStaffRel())).isEqualTo(context.scout().person());
         assertThat(reader.readU64(tag + layout.tagTeamRel())).isEqualTo(context.team());
         long extra = reader.readU64(tag + layout.extraRel());

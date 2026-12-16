@@ -1,6 +1,7 @@
 package com.github.fmaiassistent.windows.scouting;
 
 import com.github.fmaiassistent.memory.ScoutingReportLayout;
+import com.github.fmaiassistent.scouting.ScoutingSession;
 import com.github.fmaiassistent.windows.WindowsProcessReader;
 import com.sun.jna.Callback;
 import com.sun.jna.Memory;
@@ -37,13 +38,13 @@ import java.util.Map;
  * have a return address in it. Keeping this bounded allocation until process exit
  * avoids freeing executable code underneath such a frame. It is reused across jobs.
  */
-final class WindowsScoutingSession implements AutoCloseable {
+public final class WindowsScoutingSession implements ScoutingSession {
     private static final Map<Integer, Bridge> BRIDGES = new HashMap<>();
     private static final int PRIVATE_MESSAGE = 0x8351;
     private static final int CONTROL_BYTES = 85 * Long.BYTES;
     private final Bridge bridge;
 
-    WindowsScoutingSession(int pid) throws IOException {
+    public WindowsScoutingSession(int pid) throws IOException {
         synchronized (BRIDGES) {
             var iterator = BRIDGES.entrySet().iterator();
             while (iterator.hasNext()) {
@@ -65,10 +66,10 @@ final class WindowsScoutingSession implements AutoCloseable {
         }
     }
 
-    long base() { return bridge.base; }
-    ScoutingReportLayout layout() { return bridge.layout; }
+    @Override public long base() { return bridge.base; }
+    @Override public ScoutingReportLayout layout() { return bridge.layout; }
 
-    long[] execute(long[] input) throws IOException {
+    @Override public long[] execute(long[] input) throws IOException {
         synchronized (bridge) {
             if (bridge.poisoned) throw new IOException("Scouting requires an FM restart after an incomplete callback");
             if (input.length * 8 != CONTROL_BYTES) throw new IOException("Invalid scouting control size");
