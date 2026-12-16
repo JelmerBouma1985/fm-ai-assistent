@@ -24,14 +24,30 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Passive RAM check for the loaded save used to verify Steam build 27154886. */
-@EnabledIfSystemProperty(named = "fm27.live.steam27154886", matches = "true")
-class Steam27154886LiveTest {
+/** Passive RAM and fixture capture checks for the selected verified Steam build. */
+@EnabledIfSystemProperty(named = "fm27.live.steamBuild", matches = "27154886|27314995")
+@com.github.fmaiassistent.config.EmbeddedPostgresTest
+@org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest(
+        properties = {"spring.jpa.show-sql=false", "logging.level.liquibase=warn"}, showSql = false)
+@org.springframework.context.annotation.Import(com.github.fmaiassistent.service.SnapshotDatabaseWriter.class)
+class SteamBuildLiveTest {
+    private final com.github.fmaiassistent.service.SnapshotDatabaseWriter writer;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    SteamBuildLiveTest(com.github.fmaiassistent.service.SnapshotDatabaseWriter writer,
+                       org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        this.writer = writer;
+        this.jdbc = jdbc;
+    }
+
+    private static String build() { return System.getProperty("fm27.live.steamBuild"); }
     @Test
     void validatesCurrentSaveAndNativeFeatures() throws Exception {
         int pid = Integer.getInteger("fm27.live.pid", -1);
         assertThat(pid).isPositive();
-        String profile = NativeModuleProfile.STEAM_27154886_SHA256;
+        String profile = "27314995".equals(build()) ? NativeModuleProfile.STEAM_27314995_SHA256
+                : NativeModuleProfile.STEAM_27154886_SHA256;
         try (var reader = ProcessReaders.open(pid)) {
             long base = FmOffsets.findGamePluginBase(reader);
             assertThat(FmOffsets.moduleProfile(reader, base)).isEqualTo(profile);
@@ -68,7 +84,7 @@ class Steam27154886LiveTest {
                 .filter(contract -> contract.kind().startsWith("UNSUPPORTED_")).toList();
         // This save also contains YOUTH_TRIAL_CONTRACT, which has no decoder in any supported image.
         assertThat(unsupportedContracts).allSatisfy(contract ->
-                assertThat(contract.kind()).isEqualTo("UNSUPPORTED_4f6fd88"));
+                assertThat(contract.kind()).isEqualTo("27314995".equals(build()) ? "UNSUPPORTED_4f70d88" : "UNSUPPORTED_4f6fd88"));
         System.out.println("Undecoded YOUTH_TRIAL_CONTRACT records: " + unsupportedContracts.size());
         var owners = new ArrayList<>(people.players().rows());
         owners.addAll(people.staff().rows());
@@ -76,6 +92,7 @@ class Steam27154886LiveTest {
         var clubs = new ClubExporter().exportAllClubs(pid, FmOffsets.DEFAULT_BUILD, null);
         PlayerSnapshotValidator.validateClubs(clubs.rows(), people.players().rows().size());
         assertThat(clubs.identityProfile()).isEqualTo(profile);
+        assertThat(clubs.coefficientFailure()).isNull();
         assertThat(clubs.rows()).isNotEmpty();
         assertThat(clubs.nativeRecords()).anyMatch(club -> club.uefaCoefficientHex() != null);
         assertThat(clubs.nativeRecords()).anyMatch(club -> club.financialLedgerHex() != null);
@@ -86,15 +103,36 @@ class Steam27154886LiveTest {
         var fixtures = new FixtureExporter(new ManagedClubMemoryReader())
                 .exportManagedClubFixtures(pid, FmOffsets.DEFAULT_BUILD, null);
         assertThat(fixtures.rows()).isNotEmpty();
+        assertThat(fixtures.managedClubFailure()).isNull();
+        assertThat(fixtures.fixtureFailure()).isNull();
+        var competitionIds = writer.saveCompetitions(competitions);
+        var clubIds = writer.saveClubs(clubs, competitionIds);
+        writer.saveFixtures(fixtures, clubIds);
+        assertThat(jdbc.queryForObject("select count(*) from fixtures", Long.class))
+                .isEqualTo((long) fixtures.rows().size());
+        long coefficientCount = clubs.nativeRecords().stream().filter(c -> c.uefaCoefficientHex() != null).count();
+        assertThat(coefficientCount).isPositive();
+        assertThat(jdbc.queryForObject("select count(*) from club_records where uefa_coefficient_hex is not null", Long.class))
+                .isEqualTo(coefficientCount);
+        var coefficientSample = clubs.nativeRecords().stream().filter(c -> c.uefaCoefficientHex() != null).findFirst().orElseThrow();
+        var persisted = jdbc.queryForMap("select uefa_coefficient_hex, uefa_rule_version, module_sha256 from club_records where unique_id = ?",
+                coefficientSample.uniqueId());
+        assertThat(persisted.get("uefa_coefficient_hex")).isEqualTo(coefficientSample.uefaCoefficientHex());
+        assertThat(com.github.fmaiassistent.memory.ClubUefaCoefficientLayout.values(
+                (String) persisted.get("uefa_coefficient_hex"), (Integer) persisted.get("uefa_rule_version"),
+                (String) persisted.get("module_sha256"))).isPresent();
         var report = new LinkedHashMap<String, Object>(Map.of(
-                        "steamBuild", 27154886L, "profile", profile,
+                        "steamBuild", Long.parseLong(build()), "profile", profile,
                         "players", people.players().rows().size(), "staff", people.staff().rows().size(),
                         "clubs", clubs.rows().size(), "competitions", competitions.rows().size(),
                         "fixtures", fixtures.rows().size(), "diagnostics", people.diagnostics(),
                         "managedClub", manager.clubName(), "gameDate", people.players().gameDate()));
         report.put("fitnessKnown", fitnessCounts);
+        report.put("uefaCoefficients", coefficientCount);
+        report.put("persistence", "Coefficients and fixtures saved and read from isolated PostgreSQL");
+        report.put("fixtureSample", fixtures.rows().getFirst());
         report.put("unsupportedYouthTrialContracts", unsupportedContracts.size());
-        Files.writeString(Path.of("target/steam-27154886-verification.json"),
+        Files.writeString(Path.of("target/steam-" + build() + "-verification.json"),
                 JsonMapper.builder().build().writeValueAsString(report));
     }
 
@@ -143,13 +181,13 @@ class Steam27154886LiveTest {
             String previous = System.getProperty(property);
             try {
                 // Keep the fixture self-contained; archive fallback is verified by its own captured tests.
-                System.setProperty(property, Path.of("target/missing-27154886-injury-history.cmt").toAbsolutePath().toString());
+                System.setProperty(property, Path.of("target/missing-" + build() + "-injury-history.cmt").toAbsolutePath().toString());
                 method.invoke(null, recorder, base, expected, java.time.LocalDate.parse(date), profile);
             } finally {
                 if (previous == null) System.clearProperty(property); else System.setProperty(property, previous);
             }
             assertThat(expected.getFirst().get("training_load")).isNotNull();
-            Files.writeString(Path.of("target/player-fitness-calculated-27154886-captured.json"),
+            Files.writeString(Path.of("target/player-fitness-calculated-" + build() + "-captured.json"),
                     JsonMapper.builder().build().writeValueAsString(Map.of("moduleSha256", profile, "module", base,
                             "date", date, "input", inputs, "expected", expected, "memory", memory)));
         }
@@ -198,6 +236,6 @@ class Steam27154886LiveTest {
                 fixtures.add(fixture);
             }
         }
-        Files.writeString(Path.of("target/contracts-27154886-captured.json"), mapper.writeValueAsString(fixtures));
+        Files.writeString(Path.of("target/contracts-" + build() + "-captured.json"), mapper.writeValueAsString(fixtures));
     }
 }

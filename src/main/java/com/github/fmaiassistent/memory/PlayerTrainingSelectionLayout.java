@@ -27,6 +27,15 @@ public record PlayerTrainingSelectionLayout(long positionRolesRva, long attribut
 
     public static PlayerTrainingSelectionLayout forModule(String profile) {
         if (NativeModuleProfile.FM27_SHA256.equals(profile)) return current();
+        if (NativeModuleProfile.STEAM_27314995_SHA256.equals(profile)) {
+            return new PlayerTrainingSelectionLayout(NativeModuleProfile.fitnessRva(profile, 0x5708BB8),
+                    NativeModuleProfile.fitnessRva(profile, 0x5708A48), NativeModuleProfile.fitnessRva(profile, 0x5708A50),
+                    0x150, 0x148, 0x17, 0x264, 0x273, java.util.List.of(
+                    new CodeAnchor(0x16AE080, 694, "62e7da7a88e9a6687e45dd8c6332ac696b125539446775ba715fa824123ccb0b"),
+                    new CodeAnchor(0x16B7130, 1097, "4fc938d8ac384609e86136c6065dab9b913e880d32eb29e13ff65346e6f1358c"),
+                    new CodeAnchor(0xD0890, 1323, "b171e4425f609d8c5ba69917dc553e7155ee64b1013db7f6f6be405c70ac4a5a"),
+                    new CodeAnchor(0x49BE540, 1132, "87ca4bbf622061769946ac83f6907cec6564132982d0eaa077f8b5c29604d2da")));
+        }
         if (NativeModuleProfile.STEAM_27154886_SHA256.equals(profile)) {
             return new PlayerTrainingSelectionLayout(NativeModuleProfile.fitnessRva(profile, 0x5708BB8),
                     NativeModuleProfile.fitnessRva(profile, 0x5708A48), NativeModuleProfile.fitnessRva(profile, 0x5708A50),

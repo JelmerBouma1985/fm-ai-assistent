@@ -221,7 +221,8 @@ class PlayerMedicalAssessmentReaderTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
             com.github.fmaiassistent.memory.NativeModuleProfile.FM27_SHA256,
-            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256})
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256,
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27314995_SHA256})
     void unavailableSelectsNewestValidStatusBeforeApplyingNativeKindsAndExclusiveEnd(String profile) throws Exception {
         var m = fixture();
         m.quad(0x2018, 0);
@@ -251,7 +252,8 @@ class PlayerMedicalAssessmentReaderTest {
         m.one(0xC045, 31);
         m.one(0x10000000L + layout.statusCutoffFlagRva(), 0);
         m.quad(0x10000000L + layout.statusManagerRva(), 0xD000);
-        boolean updated = com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256.equals(profile);
+        boolean updated = com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256.equals(profile)
+                || com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27314995_SHA256.equals(profile);
         m.word(updated ? 0xD154 : 0xD164, DATE.getDayOfYear());
         m.word(updated ? 0xD156 : 0xD166, DATE.getYear());
         // A short kind31 is excluded by the90-day cutoff, exposing the previous kind27.

@@ -1,9 +1,16 @@
 # Release Notes
 
-## 2.2.3
+## 2.3.0
 
 ### Features
-- Support for Steam build 27154886
+- Create in game scout reports from the player(s) view
+  - use best scout at club
+  - use a scout with 20 judging ability / 20 judging potential ability (this can be set in the settings)
+- add loan/transfer listed filters in player filter UI
+- Upload a shortlist in the Players view
+- Export a shortlist from the Players view
+- Filter added to only show players without a club
+- Support for steam build 27314995
 
 ### Bugfixes
-- Player pop up sometimes doesn't show up on clicking
+- Make fixture loading more reliable

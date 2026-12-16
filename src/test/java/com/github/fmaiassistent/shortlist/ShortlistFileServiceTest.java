@@ -11,15 +11,37 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ShortlistFileServiceTest {
     @TempDir
     Path outputDirectory;
+
+    @Test
+    void readsUploadedShortlistAndRejectsOversizedStreamsBeforeReadingThemFully() throws Exception {
+        var service = new ShortlistFileService(new FmfShortlistFile(), mock(PlayerDatabaseService.class), outputDirectory);
+        try (var input = getClass().getResourceAsStream("/fm27/shortlist-500-players.fmf")) {
+            assertThat(service.read(input).playerUniqueIds()).hasSize(500);
+        }
+        var consumed = new java.util.concurrent.atomic.AtomicInteger();
+        var oversized = new java.io.InputStream() {
+            @Override public int read() {
+                consumed.incrementAndGet();
+                return 0;
+            }
+        };
+        assertThatThrownBy(() -> service.read(oversized)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Shortlist upload is larger than 20 MB");
+        assertThat(consumed.get()).isEqualTo(ShortlistFileService.MAX_UPLOAD_BYTES + 1);
+        assertThatThrownBy(() -> service.read(new java.io.ByteArrayInputStream(new byte[0])))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 
     @Test
     void resolvesLoadedPlayersAndCreatesNonOverwritingFmfFiles() throws Exception {
@@ -51,6 +73,25 @@ class ShortlistFileServiceTest {
         assertThatThrownBy(() -> service.create("targets", List.of(999L)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("999");
+    }
+
+    @Test
+    void gridAndAgentExportsEnforceTheSamePlayerLimit() throws Exception {
+        FmfShortlistFile fmf = new FmfShortlistFile();
+        PlayerDatabaseService players = mock(PlayerDatabaseService.class);
+        ShortlistFileService service = new ShortlistFileService(fmf, players, outputDirectory);
+        var ids = LongStream.rangeClosed(1, 501).boxed().toList();
+        var rows = ids.stream().map(id -> player("Player " + id, id)).toList();
+
+        assertThatThrownBy(() -> service.create("Too many", ids))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("500");
+        assertThatThrownBy(() -> service.createFromPlayers("Too many", rows))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("500");
+        var created = service.createFromPlayers("Targets", rows.subList(0, 500));
+        try (var input = Files.newInputStream(created.path())) {
+            assertThat(service.read(input).playerUniqueIds()).containsExactlyElementsOf(ids.subList(0, 500));
+        }
+        verifyNoInteractions(players);
     }
 
     @Test

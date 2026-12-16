@@ -1,0 +1,270 @@
+{
+  "steamBuild": 27314995,
+  "moduleSha256": "56f41570fc37ef339e31fa95646b5247c1c3d7fe2aea69f701a43d17783eb0e5",
+  "mapping": {
+    "factoryRva": {
+      "old": "0x2675f00",
+      "current": "0x27e4360"
+    },
+    "registerRva": {
+      "old": "0xf2ef90",
+      "current": "0xfb1690"
+    },
+    "lookupRva": {
+      "old": "0xf1e130",
+      "current": "0xfa0420"
+    },
+    "extraDestructorRva": {
+      "old": "0x1a22d10",
+      "current": "0x1aff160"
+    },
+    "extraFreeRva": {
+      "old": "0xf54940",
+      "current": "0xfd7900"
+    },
+    "tagFreeRva": {
+      "old": "0x55b790",
+      "current": "0x594740"
+    },
+    "recruitmentEntryAllocateRva": {
+      "old": "0x1570c0",
+      "current": "0x154730"
+    },
+    "recruitmentEntryInitRva": {
+      "old": "0x2d13fe0",
+      "current": "0x2efe130"
+    },
+    "recruitmentEntryDeleteRva": {
+      "old": "0xeceab0",
+      "current": "0xf508b0"
+    },
+    "recruitmentEntryAddRva": {
+      "old": "0x26cb630",
+      "current": "0x283bcf0"
+    },
+    "recruitmentEntryVtableRva": {
+      "old": "0x4cbe7d8",
+      "current": "0x4e7ad88"
+    },
+    "recruitmentEntryPoolRva": {
+      "old": "0x5709d90",
+      "current": "0x58e1978"
+    },
+    "recruitmentEntryPoolGuardRva": {
+      "old": "0x5709dd0",
+      "current": "0x58e19b8"
+    },
+    "managerRva": {
+      "old": "0x56f32c8",
+      "current": "0x58cae40"
+    },
+    "clockRva": {
+      "old": "0x56ad378",
+      "current": "0x5884560"
+    },
+    "peopleRva": {
+      "old": "0x5703738",
+      "current": "0x58d9630"
+    }
+  },
+  "nativeCalls": [
+    {
+      "field": "recruitmentEntryAllocateRva",
+      "owner": "factoryRva",
+      "offset": "0xc3",
+      "rva": "0x27e4423",
+      "bytes": "e8080397fd",
+      "target": "0x154730"
+    },
+    {
+      "field": "lookupRva",
+      "owner": "factoryRva",
+      "offset": "0x188",
+      "rva": "0x27e44e8",
+      "bytes": "e833bf7bfe",
+      "target": "0xfa0420"
+    },
+    {
+      "field": "extraDestructorRva",
+      "owner": "factoryRva",
+      "offset": "0x418",
+      "rva": "0x27e4778",
+      "bytes": "e8e3a931ff",
+      "target": "0x1aff160"
+    },
+    {
+      "field": "extraFreeRva",
+      "owner": "factoryRva",
+      "offset": "0x420",
+      "rva": "0x27e4780",
+      "bytes": "e87b317ffe",
+      "target": "0xfd7900"
+    },
+    {
+      "field": "tagFreeRva",
+      "owner": "factoryRva",
+      "offset": "0x428",
+      "rva": "0x27e4788",
+      "bytes": "e8b3ffdafd",
+      "target": "0x594740"
+    },
+    {
+      "field": "extraDestructorRva",
+      "owner": "registerRva",
+      "offset": "0x3e",
+      "rva": "0xfb16ce",
+      "bytes": "e88ddab400",
+      "target": "0x1aff160"
+    },
+    {
+      "field": "extraFreeRva",
+      "owner": "registerRva",
+      "offset": "0x46",
+      "rva": "0xfb16d6",
+      "bytes": "e825620200",
+      "target": "0xfd7900"
+    },
+    {
+      "field": "extraDestructorRva",
+      "owner": "registerRva",
+      "offset": "0x1d2",
+      "rva": "0xfb1862",
+      "bytes": "e8f9d8b400",
+      "target": "0x1aff160"
+    },
+    {
+      "field": "extraFreeRva",
+      "owner": "registerRva",
+      "offset": "0x1da",
+      "rva": "0xfb186a",
+      "bytes": "e891600200",
+      "target": "0xfd7900"
+    },
+    {
+      "field": "tagFreeRva",
+      "owner": "registerRva",
+      "offset": "0x1e2",
+      "rva": "0xfb1872",
+      "bytes": "e8c92e5eff",
+      "target": "0x594740"
+    },
+    {
+      "field": "tagFreeRva",
+      "owner": "registerRva",
+      "offset": "0x1f3",
+      "rva": "0xfb1883",
+      "bytes": "e8b82e5eff",
+      "target": "0x594740"
+    },
+    {
+      "field": "extraDestructorRva",
+      "owner": "registerRva",
+      "offset": "0x227",
+      "rva": "0xfb18b7",
+      "bytes": "e8a4d8b400",
+      "target": "0x1aff160"
+    },
+    {
+      "field": "extraFreeRva",
+      "owner": "registerRva",
+      "offset": "0x22f",
+      "rva": "0xfb18bf",
+      "bytes": "e83c600200",
+      "target": "0xfd7900"
+    },
+    {
+      "field": "extraDestructorRva",
+      "owner": "registerRva",
+      "offset": "0x263",
+      "rva": "0xfb18f3",
+      "bytes": "e868d8b400",
+      "target": "0x1aff160"
+    },
+    {
+      "field": "extraFreeRva",
+      "owner": "registerRva",
+      "offset": "0x26b",
+      "rva": "0xfb18fb",
+      "bytes": "e800600200",
+      "target": "0xfd7900"
+    },
+    {
+      "field": "tagFreeRva",
+      "owner": "registerRva",
+      "offset": "0x273",
+      "rva": "0xfb1903",
+      "bytes": "e8382e5eff",
+      "target": "0x594740"
+    },
+    {
+      "field": "recruitmentEntryAllocateRva",
+      "owner": "recruitmentEntryInitRva",
+      "offset": "0x815",
+      "rva": "0x2efe945",
+      "bytes": "e8e65d25fd",
+      "target": "0x154730"
+    }
+  ],
+  "recruitmentEntryRtti": {
+    "name": ".?AVSCOUT_ASSIGNMENT_ENTRY@@",
+    "vtableRva": "0x4e7ad88",
+    "destructorPointerHex": "b008f58001000000",
+    "imageBase": "0x180000000"
+  },
+  "poolReferences": [
+    {
+      "field": "recruitmentEntryPoolGuardRva",
+      "rva": "0xf508d2",
+      "bytes": "8b05e0109904",
+      "displacementOffset": 2,
+      "target": "0x58e19b8"
+    },
+    {
+      "field": "recruitmentEntryPoolRva",
+      "rva": "0xf508f3",
+      "bytes": "488d0d7e109904",
+      "displacementOffset": 3,
+      "target": "0x58e1978"
+    },
+    {
+      "field": "recruitmentEntryPoolGuardRva",
+      "rva": "0xf50913",
+      "bytes": "488d0d9e109904",
+      "displacementOffset": 3,
+      "target": "0x58e19b8"
+    },
+    {
+      "field": "recruitmentEntryPoolGuardRva",
+      "rva": "0xf5091f",
+      "bytes": "833d92109904ff",
+      "displacementOffset": 2,
+      "target": "0x58e19b8"
+    },
+    {
+      "field": "recruitmentEntryPoolRva",
+      "rva": "0xf50928",
+      "bytes": "488d0d49109904",
+      "displacementOffset": 3,
+      "target": "0x58e1978"
+    },
+    {
+      "field": "recruitmentEntryPoolGuardRva",
+      "rva": "0xf50940",
+      "bytes": "488d0d71109904",
+      "displacementOffset": 3,
+      "target": "0x58e19b8"
+    },
+    {
+      "field": "recruitmentEntryPoolGuardRva",
+      "rva": "0xf50960",
+      "bytes": "488d0d51109904",
+      "displacementOffset": 3,
+      "target": "0x58e19b8"
+    }
+  ],
+  "recruitmentAddPrefix": {
+    "rva": "0x283bcf0",
+    "bytes": "4157415641554154565755534883ec384889d64889cf488b99380100004c8bb1400100004c89f04829d8483d19030000",
+    "evidence": "Native add routine reads the recruitment-entry vector at context+0x138/+0x140 and applies the 100-entry cap."
+  }
+}

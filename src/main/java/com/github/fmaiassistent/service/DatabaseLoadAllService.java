@@ -103,8 +103,9 @@ public class DatabaseLoadAllService {
                 warningPrefix.updateAndGet(previous -> previous == null ? warning : previous + " | " + warning);
             });
             reportPhase("Reading FM27 memory");
-            RamSnapshot ram = readRamInParallel(resolvedPid, build, gamePluginBase,
-                    com.github.fmaiassistent.exporter.CaptureBudget.scaledTimeout(RAM_READ_TIMEOUT, image.peopleSlots()));
+            RamSnapshot ram = com.github.fmaiassistent.memory.FmMemoryAccess.exclusive(
+                    () -> readRamInParallel(resolvedPid, build, gamePluginBase,
+                            com.github.fmaiassistent.exporter.CaptureBudget.scaledTimeout(RAM_READ_TIMEOUT, image.peopleSlots())));
             String optionalDataWarnings = String.join(" | ", ram.warnings());
             if (optionalDataWarnings.length() > 1024) {
                 optionalDataWarnings = optionalDataWarnings.substring(0, 995) + " | Further warnings omitted";

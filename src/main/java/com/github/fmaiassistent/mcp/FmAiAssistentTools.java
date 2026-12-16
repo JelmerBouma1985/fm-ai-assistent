@@ -14,6 +14,7 @@ import com.github.fmaiassistent.staff.StaffAttributeDefinitions;
 import com.github.fmaiassistent.staff.StaffRoleRatingCalculator;
 import com.github.fmaiassistent.player.AttributeDefinitions;
 import com.github.fmaiassistent.player.FieldDef;
+import com.github.fmaiassistent.shortlist.FmfShortlistFile;
 import com.github.fmaiassistent.shortlist.ShortlistFileService;
 import com.github.fmaiassistent.recruitment.RecruitmentCaseService;
 import com.github.fmaiassistent.snapshot.SnapshotStatusService;
@@ -388,7 +389,8 @@ public class FmAiAssistentTools {
             description = "Create an importable FM27 player-shortlist .fmf file after recruitment candidates have been selected. Pass the UNIQUE_ID/player_unique_id values returned by the player and recruitment tools. This creates a shortlist, not a tactic.")
     public Map<String, Object> createShortlistFile(
             @ToolParam(description = "Name shown for the shortlist in FM27 and used for the output filename") String shortlistName,
-            @ToolParam(description = "FM27 player UNIQUE_ID values in the desired shortlist order") List<Long> playerUniqueIds) {
+            @ToolParam(description = "Up to " + FmfShortlistFile.MAX_EXPORT_PLAYERS
+                    + " FM27 player UNIQUE_ID values in the desired shortlist order") List<Long> playerUniqueIds) {
         return withSnapshot(new LinkedHashMap<>(shortlistFiles.create(shortlistName, playerUniqueIds).toMap()));
     }
 

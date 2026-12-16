@@ -117,7 +117,7 @@ final class AiAssistantView extends Div {
         shortlistsButton.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
         shortlistsButton.addClassName("ai-shortlists-button");
         shortlistsButton.setText("Shortlists");
-        shortlistsButton.getElement().setAttribute("title", "Show shortlists created by the AI assistant");
+        shortlistsButton.getElement().setAttribute("title", "Show created shortlists");
         shortlistsButton.addClickListener(ignored -> {
             refreshShortlists();
             shortlistsDialog.open();
@@ -201,7 +201,7 @@ final class AiAssistantView extends Div {
         shortlistsDialog.getElement().setAttribute("theme", "professional-dialog ai-shortlists-dialog");
 
         Span introduction = new Span(
-                "Shortlists created by the AI assistant in this session. Import a file in FM27 under Scouting > Shortlists.");
+                "Shortlists created in this session. Import a file in FM27 under Scouting > Shortlists.");
         introduction.addClassName("ai-shortlists-dialog-introduction");
         shortlistsGrid.addColumn(ShortlistFileService.CreatedShortlist::name).setHeader("Name")
                 .setAutoWidth(true).setFlexGrow(1)
@@ -235,7 +235,7 @@ final class AiAssistantView extends Div {
         List<ShortlistFileService.CreatedShortlist> items = shortlistFiles.recent();
         shortlistsGrid.setItems(items);
         if (items.isEmpty()) {
-            Notification.show("No shortlists created yet. Ask the assistant to create one first.",
+            Notification.show("No shortlists created yet.",
                     3000, Notification.Position.TOP_CENTER);
         }
     }

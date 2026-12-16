@@ -6,32 +6,555 @@ import com.github.fmaiassistent.codex.CodexAvailability;
 import com.github.fmaiassistent.codex.CodexConversationService;
 import com.github.fmaiassistent.copilot.CopilotAvailability;
 import com.github.fmaiassistent.copilot.CopilotConversationService;
+import com.github.fmaiassistent.domain.entity.PlayerEntity;
 import com.github.fmaiassistent.managedclub.ManagedClubContext;
 import com.github.fmaiassistent.managedclub.ManagedClubContextService;
 import com.github.fmaiassistent.openrouter.OpenRouterConversationService;
+import com.github.fmaiassistent.repository.PlayerFilterCriteria;
 import com.github.fmaiassistent.service.*;
+import com.github.fmaiassistent.shortlist.FmfShortlistFile;
+import com.github.fmaiassistent.shortlist.ShortlistFileService;
 import com.github.fmaiassistent.snapshot.RefreshCoordinator;
 import com.github.fmaiassistent.snapshot.SnapshotStatusService;
 import com.github.fmaiassistent.tactic.TacticContext;
 import com.github.fmaiassistent.tactic.TacticContextService;
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.UI;
+import com.vaadin.flow.component.checkbox.Checkbox;
+import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.grid.GridSortOrder;
+import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.tabs.Tab;
 import com.vaadin.flow.component.tabs.Tabs;
+import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.data.provider.SortDirection;
+import com.vaadin.flow.data.provider.Query;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class MainViewTest {
+
+    @Test
+    void withoutClubFilterCanBeAppliedSavedRestoredAndCleared() throws Exception {
+        UI previousUi = UI.getCurrent();
+        UI ui = scoutingUi();
+        try {
+            MainView view = view();
+            PlayerDatabaseService players = field(view, "players");
+            when(players.findClubs()).thenReturn(List.of("Test club"));
+            Button filters = field(view, "filterButton");
+            filters.click();
+            var dialog = scoutingDialog(ui, "Player filter");
+            var club = descendants(dialog).filter(com.vaadin.flow.component.combobox.ComboBox.class::isInstance)
+                    .map(component -> (com.vaadin.flow.component.combobox.ComboBox<String>) component)
+                    .filter(combo -> "Club".equals(combo.getLabel())).findFirst().orElseThrow();
+            club.setValue("Test club");
+            Checkbox withoutClub = descendants(dialog).filter(Checkbox.class::isInstance).map(Checkbox.class::cast)
+                    .filter(checkbox -> "Only players without a club".equals(checkbox.getLabel()))
+                    .findFirst().orElseThrow();
+            assertFalse(withoutClub.getValue());
+            withoutClub.setValue(true);
+            assertTrue(club.isEmpty());
+            assertFalse(club.isEnabled());
+            withoutClub.setValue(false);
+            assertTrue(club.isEnabled());
+            withoutClub.setValue(true);
+            descendants(dialog).filter(TextField.class::isInstance).map(TextField.class::cast)
+                    .filter(text -> "Set name".equals(text.getLabel())).findFirst().orElseThrow().setValue("Free agents");
+            descendants(dialog).filter(Button.class::isInstance).map(Button.class::cast)
+                    .filter(button -> "Save".equals(button.getText())).findFirst().orElseThrow().click();
+            footerButton(dialog, "Apply filters").click();
+            PlayerFilterCriteria active = field(view, "playerFilter");
+            assertTrue(active.withoutClubOnly());
+            assertTrue(active.club() == null || active.club().isBlank());
+            Map<String, PlayerFilterCriteria> saved = field(view, "savedPlayerFilters");
+            assertTrue(saved.get("Free agents").withoutClubOnly());
+            filters.click();
+            dialog = scoutingDialog(ui, "Player filter");
+            assertTrue(descendants(dialog).filter(Checkbox.class::isInstance).map(Checkbox.class::cast)
+                    .filter(checkbox -> "Only players without a club".equals(checkbox.getLabel()))
+                    .findFirst().orElseThrow().getValue());
+            footerButton(dialog, "Clear").click();
+            active = field(view, "playerFilter");
+            assertFalse(active.withoutClubOnly());
+            filters.click();
+            dialog = scoutingDialog(ui, "Player filter");
+            descendants(dialog).filter(com.vaadin.flow.component.combobox.ComboBox.class::isInstance)
+                    .map(component -> (com.vaadin.flow.component.combobox.ComboBox<String>) component)
+                    .filter(combo -> "Saved sets".equals(combo.getLabel())).findFirst().orElseThrow().setValue("Free agents");
+            descendants(dialog).filter(Button.class::isInstance).map(Button.class::cast)
+                    .filter(button -> "Load".equals(button.getText())).findFirst().orElseThrow().click();
+            active = field(view, "playerFilter");
+            assertTrue(active.withoutClubOnly());
+        } finally {
+            UI.setCurrent(previousUi);
+        }
+    }
+
+    @Test
+    void bulkScoutingUsesOnlyPlayersMatchingTheUploadedShortlistAndCurrentFilter() throws Exception {
+        UI previousUi = UI.getCurrent();
+        UI ui = scoutingUi();
+        try {
+            MainView view = view();
+            PlayerDatabaseService players = field(view, "players");
+            ScoutReportService scouting = field(view, "scouting");
+            var ids = List.of(101L, 102L);
+            var target = playerRow(java.util.Map.of("unique_id", 101L, "name", "Target"));
+            when(players.countPlayers(any(), eq(ids))).thenReturn(1L);
+            when(players.findPlayerPage(any(), eq(ids), any())).thenReturn(new PageImpl<>(List.of(target)));
+            var apply = MainView.class.getDeclaredMethod("applyShortlist", FmfShortlistFile.Shortlist.class);
+            apply.setAccessible(true);
+            apply.invoke(view, new FmfShortlistFile.Shortlist("Targets", 0, ids, List.of()));
+            Button filters = field(view, "filterButton");
+            filters.click();
+            var filterDialog = scoutingDialog(ui, "Player filter");
+            descendants(filterDialog).filter(Checkbox.class::isInstance).map(Checkbox.class::cast)
+                    .filter(checkbox -> "Transfer listed only".equals(checkbox.getLabel()))
+                    .findFirst().orElseThrow().setValue(true);
+            footerButton(filterDialog, "Apply filters").click();
+            when(scouting.isSupported()).thenReturn(true);
+            when(scouting.scoutPlayers(List.of(101L))).thenReturn(new java.util.concurrent.CompletableFuture<>());
+            var update = MainView.class.getDeclaredMethod("updateScoutingProgress");
+            update.setAccessible(true);
+            update.invoke(view);
+            Button bulk = field(view, "scoutAllButton");
+            bulk.click();
+            verify(scouting).scoutPlayers(List.of(101L));
+            org.mockito.Mockito.verify(scouting, org.mockito.Mockito.never()).scoutFiltered(any());
+            verify(players).findPlayerPage(argThat(PlayerFilterCriteria::transferListedOnly), eq(ids), any());
+        } finally {
+            UI.setCurrent(previousUi);
+        }
+    }
+
+    @Test
+    void bulkScoutingUsesTheActiveFilterAndShowsProgressUntilCompletion() throws Exception {
+        var ui = new com.vaadin.flow.component.UI();
+        ui.getInternals().setSession(mock(com.vaadin.flow.server.VaadinSession.class));
+        com.vaadin.flow.component.UI.setCurrent(ui);
+        try {
+            MainView view = view();
+            ScoutReportService scouting = field(view, "scouting");
+            when(scouting.isSupported()).thenReturn(true);
+            var filter = new com.github.fmaiassistent.repository.PlayerFilterCriteria(
+                    "Abel", "", "", "", "", null, null, null, null, "", null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, false, false, false, java.util.Map.of(), java.util.Map.of());
+            Field filterField = MainView.class.getDeclaredField("playerFilter");
+            filterField.setAccessible(true);
+            filterField.set(view, filter);
+            var future = new java.util.concurrent.CompletableFuture<ScoutReportService.Result>();
+            when(scouting.scoutFiltered(filter)).thenReturn(future);
+            when(scouting.progress()).thenReturn(new ScoutReportService.Progress(2, 5, "Scouting 2 of 5"));
+            var update = MainView.class.getDeclaredMethod("updateScoutingProgress");
+            update.setAccessible(true);
+            update.invoke(view);
+            com.vaadin.flow.component.button.Button bulk = field(view, "scoutAllButton");
+            bulk.click();
+            org.mockito.Mockito.verify(scouting).scoutFiltered(filter);
+            assertFalse(bulk.isEnabled());
+            assertEquals("Scouting...", bulk.getText());
+            com.vaadin.flow.component.progressbar.ProgressBar progress = field(view, "scoutingProgress");
+            assertEquals(0.4, progress.getValue());
+            com.vaadin.flow.component.html.Span phase = field(view, "scoutingPhase");
+            assertEquals("Scouting 2 of 5", phase.getText());
+            future.complete(new ScoutReportService.Result(3, 1, 1));
+            update.invoke(view);
+            assertTrue(bulk.isEnabled());
+            assertEquals("Scout all players in view", bulk.getText());
+            com.vaadin.flow.component.dialog.Dialog dialog = field(view, "scoutingDialog");
+            assertFalse(dialog.isOpened());
+        } finally {
+            com.vaadin.flow.component.UI.setCurrent(null);
+        }
+    }
+
+    @Test
+    void popupScoutsOnlyItsPlayerAndUnsupportedOverviewIsDisabled() throws Exception {
+        var ui = new com.vaadin.flow.component.UI();
+        ui.getInternals().setSession(mock(com.vaadin.flow.server.VaadinSession.class));
+        com.vaadin.flow.component.UI.setCurrent(ui);
+        try {
+            MainView view = view();
+            com.vaadin.flow.component.button.Button bulk = field(view, "scoutAllButton");
+            assertFalse(bulk.isEnabled());
+            ScoutReportService scouting = field(view, "scouting");
+            when(scouting.isSupported()).thenReturn(true);
+            when(scouting.scoutPlayer(67288450L)).thenReturn(new java.util.concurrent.CompletableFuture<>());
+            var player = playerRow(java.util.Map.of("unique_id", 67288450L, "name", "Abel Bretones"));
+            var open = MainView.class.getDeclaredMethod("openPlayerDetailsDialog", player.getClass());
+            open.setAccessible(true);
+            open.invoke(view, player);
+            ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+            var dialog = ui.getChildren().filter(com.vaadin.flow.component.dialog.Dialog.class::isInstance)
+                    .map(com.vaadin.flow.component.dialog.Dialog.class::cast)
+                    .filter(d -> "Abel Bretones".equals(d.getHeaderTitle())).findFirst().orElseThrow();
+            var scout = dialog.getFooter().getElement().getChildren().flatMap(element -> element.getComponent().stream())
+                    .filter(com.vaadin.flow.component.button.Button.class::isInstance)
+                    .map(com.vaadin.flow.component.button.Button.class::cast)
+                    .filter(b -> "Scout this player".equals(b.getText())).findFirst().orElseThrow();
+            scout.click();
+            org.mockito.Mockito.verify(scouting).scoutPlayer(67288450L);
+            org.mockito.Mockito.verify(scouting, org.mockito.Mockito.never())
+                    .scoutFiltered(org.mockito.ArgumentMatchers.any());
+        } finally {
+            com.vaadin.flow.component.UI.setCurrent(null);
+        }
+    }
+
+    @Test
+    void settingsShowAndPersistTheDatabaseScoutChoice() throws Exception {
+        var ui = new com.vaadin.flow.component.UI();
+        ui.getInternals().setSession(mock(com.vaadin.flow.server.VaadinSession.class));
+        com.vaadin.flow.component.UI.setCurrent(ui);
+        try {
+            MainView view = view();
+            ScoutSettingsService settings = field(view, "scoutSettings");
+            when(settings.mode()).thenReturn(com.github.fmaiassistent.domain.enums.ScoutingMode.BEST_CLUB_SCOUT);
+            var open = MainView.class.getDeclaredMethod("openSettingsDialog");
+            open.setAccessible(true);
+            open.invoke(view);
+            ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+            var dialog = ui.getChildren().filter(com.vaadin.flow.component.dialog.Dialog.class::isInstance)
+                    .map(com.vaadin.flow.component.dialog.Dialog.class::cast)
+                    .filter(d -> "Settings".equals(d.getHeaderTitle())).findFirst().orElseThrow();
+            @SuppressWarnings("unchecked")
+            var choice = (com.vaadin.flow.component.select.Select<com.github.fmaiassistent.domain.enums.ScoutingMode>)
+                    descendants(dialog).filter(com.vaadin.flow.component.select.Select.class::isInstance)
+                            .map(com.vaadin.flow.component.select.Select.class::cast)
+                            .filter(s -> "Scout reports".equals(s.getLabel())).findFirst().orElseThrow();
+            assertEquals(com.github.fmaiassistent.domain.enums.ScoutingMode.BEST_CLUB_SCOUT, choice.getValue());
+            choice.setValue(com.github.fmaiassistent.domain.enums.ScoutingMode.PERFECT_SCOUT);
+            var warning = descendants(dialog).filter(com.vaadin.flow.component.checkbox.Checkbox.class::isInstance)
+                    .map(com.vaadin.flow.component.checkbox.Checkbox.class::cast)
+                    .filter(c -> "Warn before scouting more than 100 players".equals(c.getLabel())).findFirst().orElseThrow();
+            assertFalse(warning.getValue());
+            warning.setValue(true);
+            dialog.getFooter().getElement().getChildren().flatMap(element -> element.getComponent().stream())
+                    .filter(com.vaadin.flow.component.button.Button.class::isInstance)
+                    .map(com.vaadin.flow.component.button.Button.class::cast)
+                    .filter(b -> "Save".equals(b.getText())).findFirst().orElseThrow().click();
+            org.mockito.Mockito.verify(settings).saveMode(com.github.fmaiassistent.domain.enums.ScoutingMode.PERFECT_SCOUT);
+            org.mockito.Mockito.verify(settings).saveWarnForLargeBatch(true);
+        } finally {
+            com.vaadin.flow.component.UI.setCurrent(null);
+        }
+    }
+
+    @Test
+    void scoutingFailureRestoresControlsAndClosesTheProgressDialog() throws Exception {
+        var ui = new com.vaadin.flow.component.UI();
+        ui.getInternals().setSession(mock(com.vaadin.flow.server.VaadinSession.class));
+        com.vaadin.flow.component.UI.setCurrent(ui);
+        try {
+            MainView view = view();
+            ScoutReportService scouting = field(view, "scouting");
+            when(scouting.isSupported()).thenReturn(true);
+            var future = new java.util.concurrent.CompletableFuture<ScoutReportService.Result>();
+            when(scouting.scoutFiltered(org.mockito.ArgumentMatchers.any())).thenReturn(future);
+            var update = MainView.class.getDeclaredMethod("updateScoutingProgress");
+            update.setAccessible(true);
+            update.invoke(view);
+            com.vaadin.flow.component.button.Button bulk = field(view, "scoutAllButton");
+            com.vaadin.flow.component.button.Button load = field(view, "loadButton");
+            bulk.click();
+            assertFalse(load.isEnabled());
+            future.completeExceptionally(new IllegalStateException("FM is no longer running"));
+            update.invoke(view);
+            assertTrue(bulk.isEnabled());
+            assertTrue(load.isEnabled());
+            assertEquals("Scout all players in view", bulk.getText());
+            com.vaadin.flow.component.dialog.Dialog dialog = field(view, "scoutingDialog");
+            assertFalse(dialog.isOpened());
+        } finally {
+            com.vaadin.flow.component.UI.setCurrent(null);
+        }
+    }
+
+    @Test
+    void exactlyOneHundredPlayersStartWithoutAWarning() throws Exception {
+        var ui = scoutingUi();
+        try {
+            MainView view = view();
+            prepareBulkScouting(view, 100, true);
+            com.vaadin.flow.component.button.Button bulk = field(view, "scoutAllButton");
+            bulk.click();
+            ScoutReportService scouting = field(view, "scouting");
+            org.mockito.Mockito.verify(scouting).scoutFiltered(org.mockito.ArgumentMatchers.any());
+            ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+            assertFalse(ui.getChildren().filter(com.vaadin.flow.component.dialog.Dialog.class::isInstance)
+                    .map(com.vaadin.flow.component.dialog.Dialog.class::cast)
+                    .anyMatch(d -> d.getHeaderTitle().startsWith("Scout 100")));
+        } finally {
+            com.vaadin.flow.component.UI.setCurrent(null);
+        }
+    }
+
+    @Test
+    void oneHundredAndOnePlayersRequireContinueAndDismissingDoesNotSaveSuppression() throws Exception {
+        var ui = scoutingUi();
+        try {
+            MainView view = view();
+            prepareBulkScouting(view, 101, true);
+            com.vaadin.flow.component.button.Button bulk = field(view, "scoutAllButton");
+            bulk.click();
+            var confirmation = scoutingDialog(ui, "Scout 101 players?");
+            ScoutReportService scouting = field(view, "scouting");
+            org.mockito.Mockito.verify(scouting, org.mockito.Mockito.never()).scoutFiltered(org.mockito.ArgumentMatchers.any());
+            descendants(confirmation).filter(com.vaadin.flow.component.checkbox.Checkbox.class::isInstance)
+                    .map(com.vaadin.flow.component.checkbox.Checkbox.class::cast).findFirst().orElseThrow().setValue(true);
+            footerButton(confirmation, "Cancel").click();
+            assertFalse(confirmation.isOpened());
+            org.mockito.Mockito.verify(scouting, org.mockito.Mockito.never()).scoutFiltered(org.mockito.ArgumentMatchers.any());
+            ScoutSettingsService settings = field(view, "scoutSettings");
+            org.mockito.Mockito.verify(settings, org.mockito.Mockito.never()).saveWarnForLargeBatch(org.mockito.ArgumentMatchers.anyBoolean());
+        } finally {
+            com.vaadin.flow.component.UI.setCurrent(null);
+        }
+    }
+
+    @Test
+    void continueUsesTheCapturedFilterAndSavesDontShowAgain() throws Exception {
+        var ui = scoutingUi();
+        try {
+            MainView view = view();
+            prepareBulkScouting(view, 101, true);
+            var captured = new com.github.fmaiassistent.repository.PlayerFilterCriteria(
+                    "Abel", "", "", "", "", null, null, null, null, "", null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, false, false, false, java.util.Map.of(), java.util.Map.of());
+            var filter = MainView.class.getDeclaredField("playerFilter");
+            filter.setAccessible(true);
+            filter.set(view, captured);
+            com.vaadin.flow.component.button.Button bulk = field(view, "scoutAllButton");
+            bulk.click();
+            var confirmation = scoutingDialog(ui, "Scout 101 players?");
+            filter.set(view, com.github.fmaiassistent.repository.PlayerFilterCriteria.empty());
+            descendants(confirmation).filter(com.vaadin.flow.component.checkbox.Checkbox.class::isInstance)
+                    .map(com.vaadin.flow.component.checkbox.Checkbox.class::cast).findFirst().orElseThrow().setValue(true);
+            footerButton(confirmation, "Continue").click();
+            ScoutReportService scouting = field(view, "scouting");
+            org.mockito.Mockito.verify(scouting).scoutFiltered(captured);
+            ScoutSettingsService settings = field(view, "scoutSettings");
+            org.mockito.Mockito.verify(settings).saveWarnForLargeBatch(false);
+            assertFalse(confirmation.isOpened());
+        } finally {
+            com.vaadin.flow.component.UI.setCurrent(null);
+        }
+    }
+
+    @Test
+    void disabledBatchWarningStartsLargeBatchesImmediately() throws Exception {
+        var ui = scoutingUi();
+        try {
+            MainView view = view();
+            prepareBulkScouting(view, 101, false);
+            com.vaadin.flow.component.button.Button bulk = field(view, "scoutAllButton");
+            bulk.click();
+            ScoutReportService scouting = field(view, "scouting");
+            org.mockito.Mockito.verify(scouting).scoutFiltered(org.mockito.ArgumentMatchers.any());
+        } finally {
+            com.vaadin.flow.component.UI.setCurrent(null);
+        }
+    }
+
+    @Test
+    void cancelKeepsTheModalOpenUntilTheCurrentReportFinishesAndReportsPartialCounts() throws Exception {
+        var ui = scoutingUi();
+        try {
+            MainView view = view();
+            var future = prepareBulkScouting(view, 100, true);
+            ScoutReportService scouting = field(view, "scouting");
+            when(scouting.cancel(future)).thenReturn(true);
+            when(scouting.progress()).thenReturn(new ScoutReportService.Progress(2, 100, "Scouting 2 of 100"));
+            com.vaadin.flow.component.button.Button bulk = field(view, "scoutAllButton");
+            bulk.click();
+            com.vaadin.flow.component.button.Button cancel = field(view, "cancelScoutingButton");
+            cancel.click();
+            org.mockito.Mockito.verify(scouting).cancel(future);
+            assertEquals("Cancelling...", cancel.getText());
+            assertFalse(cancel.isEnabled());
+            com.vaadin.flow.component.dialog.Dialog modal = field(view, "scoutingDialog");
+            assertTrue(modal.isOpened());
+            assertFalse(future.isDone());
+            future.complete(new ScoutReportService.Result(2, 1, 0, true));
+            var update = MainView.class.getDeclaredMethod("updateScoutingProgress");
+            update.setAccessible(true);
+            try (var notifications = org.mockito.Mockito.mockStatic(com.vaadin.flow.component.notification.Notification.class)) {
+                update.invoke(view);
+                notifications.verify(() -> com.vaadin.flow.component.notification.Notification.show(
+                        "Scouting cancelled: 2 created, 1 updated, 0 skipped", 6000,
+                        com.vaadin.flow.component.notification.Notification.Position.TOP_CENTER));
+            }
+            assertFalse(modal.isOpened());
+            assertTrue(bulk.isEnabled());
+        } finally {
+            com.vaadin.flow.component.UI.setCurrent(null);
+        }
+    }
+
+    private static com.vaadin.flow.component.UI scoutingUi() {
+        var ui = new com.vaadin.flow.component.UI();
+        ui.getInternals().setSession(mock(com.vaadin.flow.server.VaadinSession.class));
+        com.vaadin.flow.component.UI.setCurrent(ui);
+        return ui;
+    }
+
+    private static java.util.concurrent.CompletableFuture<ScoutReportService.Result> prepareBulkScouting(
+            MainView view, long count, boolean warning) throws Exception {
+        PlayerDatabaseService players = field(view, "players");
+        when(players.countPlayers(org.mockito.ArgumentMatchers.any())).thenReturn(count);
+        ScoutSettingsService settings = field(view, "scoutSettings");
+        when(settings.warnForLargeBatch()).thenReturn(warning);
+        ScoutReportService scouting = field(view, "scouting");
+        when(scouting.isSupported()).thenReturn(true);
+        var future = new java.util.concurrent.CompletableFuture<ScoutReportService.Result>();
+        when(scouting.scoutFiltered(org.mockito.ArgumentMatchers.any())).thenReturn(future);
+        var update = MainView.class.getDeclaredMethod("updateScoutingProgress");
+        update.setAccessible(true);
+        update.invoke(view);
+        return future;
+    }
+
+    private static com.vaadin.flow.component.dialog.Dialog scoutingDialog(com.vaadin.flow.component.UI ui, String title) {
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        return ui.getChildren().filter(com.vaadin.flow.component.dialog.Dialog.class::isInstance)
+                .map(com.vaadin.flow.component.dialog.Dialog.class::cast)
+                .filter(d -> title.equals(d.getHeaderTitle())).findFirst().orElseThrow();
+    }
+
+    private static com.vaadin.flow.component.button.Button footerButton(com.vaadin.flow.component.dialog.Dialog dialog, String label) {
+        return dialog.getFooter().getElement().getChildren().flatMap(element -> element.getComponent().stream())
+                .filter(com.vaadin.flow.component.button.Button.class::isInstance)
+                .map(com.vaadin.flow.component.button.Button.class::cast)
+                .filter(b -> label.equals(b.getText())).findFirst().orElseThrow();
+    }
+
+
+    @Test
+    void createsShortlistFromThePlayersGridAfterNarrowingToTheExportLimit() throws Exception {
+        UI previousUi = UI.getCurrent();
+        UI ui = new UI();
+        ui.getInternals().setSession(mock(com.vaadin.flow.server.VaadinSession.class));
+        UI.setCurrent(ui);
+        try {
+            MainView view = view();
+            PlayerDatabaseService players = field(view, "players");
+            ShortlistFileService shortlists = field(view, "shortlistFiles");
+            Button createShortlist = field(view, "createShortlistButton");
+            var rows = LongStream.rangeClosed(1, 501)
+                    .mapToObj(id -> playerRow(java.util.Map.of("unique_id", id))).toList();
+            var page = PageRequest.of(0, 501, Sort.by("name"));
+            when(players.findPlayerPage(PlayerFilterCriteria.empty(), null, page)).thenReturn(new PageImpl<>(rows));
+
+            createShortlist.click();
+            ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+            assertFalse(ui.getChildren().anyMatch(component -> component instanceof Dialog dialog && dialog.isOpened()));
+            assertTrue(ui.getChildren().filter(Notification.class::isInstance)
+                    .anyMatch(component -> component.getElement().getProperty("text", "")
+                            .contains("500 players. Narrow the Players view")));
+            verifyNoInteractions(shortlists);
+
+            var narrowed = rows.subList(1, 501);
+            var ids = narrowed.stream().map(PlayerEntity::getUniqueId).toList();
+            var apply = MainView.class.getDeclaredMethod("applyShortlist", FmfShortlistFile.Shortlist.class);
+            apply.setAccessible(true);
+            apply.invoke(view, new FmfShortlistFile.Shortlist("Uploaded", 0, ids, List.of()));
+            Button filterButton = field(view, "filterButton");
+            filterButton.click();
+            ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+            var filterDialog = ui.getChildren().filter(Dialog.class::isInstance).map(Dialog.class::cast)
+                    .filter(Dialog::isOpened).findFirst().orElseThrow();
+            descendants(filterDialog).filter(Checkbox.class::isInstance).map(Checkbox.class::cast)
+                    .filter(checkbox -> "Transfer listed only".equals(checkbox.getLabel()))
+                    .findFirst().orElseThrow().setValue(true);
+            dialogFooterButton(filterDialog, "Apply filters").click();
+            when(players.findPlayerPage(argThat(PlayerFilterCriteria::transferListedOnly), eq(ids), eq(page)))
+                    .thenReturn(new PageImpl<>(narrowed));
+            when(shortlists.createFromPlayers("Targets", narrowed)).thenReturn(
+                    new ShortlistFileService.CreatedShortlist("Targets", Path.of("Targets.fmf"), 100, List.of(), ids, ""));
+
+            createShortlist.click();
+            ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+            var dialog = ui.getChildren().filter(Dialog.class::isInstance).map(Dialog.class::cast)
+                    .filter(Dialog::isOpened).findFirst().orElseThrow();
+            descendants(dialog).filter(TextField.class::isInstance).map(TextField.class::cast)
+                    .findFirst().orElseThrow().setValue("Targets");
+            dialogFooterButton(dialog, "Create").click();
+            verify(shortlists).createFromPlayers("Targets", narrowed);
+            assertFalse(dialog.isOpened());
+        } finally {
+            UI.setCurrent(previousUi);
+        }
+    }
+
+    private static Button dialogFooterButton(Dialog dialog, String label) {
+        return dialog.getFooter().getElement().getChildren().flatMap(element -> element.getComponent().stream())
+                .filter(Button.class::isInstance).map(Button.class::cast)
+                .filter(button -> label.equals(button.getText())).findFirst().orElseThrow();
+    }
+
+    @Test
+    void uploadedShortlistRestrictsTheGridUntilCleared() throws Exception {
+        MainView view = view();
+        FmfShortlistFile.Shortlist shortlist;
+        try (var input = getClass().getResourceAsStream("/fm27/shortlist-500-players.fmf")) {
+            shortlist = new FmfShortlistFile().read(input.readNBytes(4097));
+        }
+        var ids = shortlist.playerUniqueIds();
+        PlayerEntity target = playerRow(java.util.Map.of("unique_id", ids.getFirst(), "name", "Target"));
+        PlayerEntity other = playerRow(java.util.Map.of("unique_id", 1L, "name", "Other"));
+        PlayerDatabaseService players = field(view, "players");
+        when(players.countPlayers(PlayerFilterCriteria.empty(), ids)).thenReturn(1L);
+        when(players.findPlayerPage(any(), eq(ids), any())).thenReturn(new PageImpl<>(List.of(target)));
+        when(players.findPlayerPage(any(), isNull(), any())).thenReturn(new PageImpl<>(List.of(target, other)));
+
+        var apply = MainView.class.getDeclaredMethod("applyShortlist", FmfShortlistFile.Shortlist.class);
+        apply.setAccessible(true);
+        apply.invoke(view, shortlist);
+        Grid<PlayerEntity> grid = field(view, "playersGrid");
+        assertEquals(1, grid.getDataProvider().size(new Query<>()));
+        assertEquals(List.of(target), grid.getDataProvider().fetch(new Query<>()).toList());
+        com.vaadin.flow.component.html.Span status = field(view, "status");
+        assertTrue(status.getText().contains("1 of 500 found"));
+
+        Tabs tabs = field(view, "tabs");
+        Button upload = field(view, "uploadShortlistButton");
+        Button clear = field(view, "clearShortlistButton");
+        tabs.setSelectedTab(field(view, "staffTab"));
+        assertFalse(upload.isVisible());
+        assertFalse(clear.isVisible());
+        tabs.setSelectedTab(field(view, "playersTab"));
+        assertTrue(upload.isVisible());
+        assertTrue(clear.isVisible());
+        assertEquals(List.of(target), grid.getDataProvider().fetch(new Query<>()).toList());
+        clear.click();
+        assertFalse(clear.isVisible());
+        assertNull(field(view, "shortlistPlayerIds"));
+        assertEquals(List.of(target, other), grid.getDataProvider().fetch(new Query<>()).toList());
+    }
 
     @Test
     @org.junit.jupiter.api.parallel.ResourceLock("java.util.Locale.default")
@@ -587,6 +1110,8 @@ class MainViewTest {
                 new MainView.LongField("Asking price max", null),
                 new MainView.LongField("Weekly Salary max", null),
                 contractFrom, contractTo,
+                new Checkbox("Transfer listed only", true), new Checkbox("Loan listed only", false),
+                new Checkbox("Only players without a club", false),
                 java.util.Map.of(), new java.util.LinkedHashMap<>(), new com.vaadin.flow.component.html.Div());
 
         assertEquals("Haaland", criteria.name());
@@ -597,6 +1122,9 @@ class MainViewTest {
         assertEquals(1, criteria.caMin());
         assertEquals(180, criteria.caMax());
         assertEquals(5_000_000L, criteria.askingPriceMin());
+        assertTrue(criteria.transferListedOnly());
+        assertFalse(criteria.loanListedOnly());
+        assertFalse(criteria.withoutClubOnly());
     }
 
     private static com.github.fmaiassistent.domain.entity.PlayerEntity playerRow(java.util.Map<String, Object> values) {
@@ -648,6 +1176,7 @@ class MainViewTest {
                 mock(ClubDatabaseService.class), mock(CompetitionDatabaseService.class),
                 mock(com.github.fmaiassistent.repository.FixtureRepository.class),
                 mock(AppSettingsService.class), mock(com.github.fmaiassistent.desktop.DesktopMemorySettings.class),
+                mock(ScoutSettingsService.class), mock(ScoutReportService.class),
                 mock(SnapshotStatusService.class),
                 codex, antigravity, copilot, openRouter, tactics, managedClub,
                 mock(com.github.fmaiassistent.shortlist.ShortlistFileService.class),

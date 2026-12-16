@@ -1,0 +1,359 @@
+{
+  "steamBuild": 27314995,
+  "moduleSha256": "56f41570fc37ef339e31fa95646b5247c1c3d7fe2aea69f701a43d17783eb0e5",
+  "moduleBytes": 411553240,
+  "roots": [
+    {
+      "legacy": "0x3019a0",
+      "rva": "0x3265e0"
+    },
+    {
+      "legacy": "0x301bd0",
+      "rva": "0x326810"
+    },
+    {
+      "legacy": "0xf47d90",
+      "rva": "0xfcad20"
+    },
+    {
+      "legacy": "0xf4a0f0",
+      "rva": "0xfcd0b0"
+    },
+    {
+      "legacy": "0x4afb6d8",
+      "rva": "0x4cb1878"
+    },
+    {
+      "legacy": "0x4afc130",
+      "rva": "0x4cb2310"
+    },
+    {
+      "legacy": "0x4afc134",
+      "rva": "0x4cb2314"
+    },
+    {
+      "legacy": "0x4afec20",
+      "rva": "0x4cb4e30"
+    },
+    {
+      "legacy": "0x4afff50",
+      "rva": "0x4cb6260"
+    },
+    {
+      "legacy": "0x4b00ae8",
+      "rva": "0x4cb6e48",
+      "name": ".?AVFULL_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4b01058",
+      "rva": "0x4cb73b8",
+      "name": ".?AVBASIC_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4b01814",
+      "rva": "0x4cb7b74"
+    },
+    {
+      "legacy": "0x4c8c3a4",
+      "rva": "0x4e43270"
+    },
+    {
+      "legacy": "0x4c8c898",
+      "rva": "0x4e5aad8",
+      "name": ".?AVTRANSFER_MANAGER@@",
+      "offset": 24,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cb2718",
+      "rva": "0x4e516e8",
+      "name": ".?AVNON_PLAYING_DATA@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cc08d8",
+      "rva": "0x4e7cfe8",
+      "name": ".?AVHUMAN_NON_PLAYER@db@@",
+      "offset": 1088,
+      "construction": 4
+    },
+    {
+      "legacy": "0x4cda1f8",
+      "rva": "0x4e97948",
+      "name": ".?AVCLUB@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cdfad8",
+      "rva": "0x4e9d308",
+      "name": ".?AVCOMP@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4ce1108",
+      "rva": "0x4e9e6b8",
+      "name": ".?AVTEAM@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cec0b8",
+      "rva": "0x4ea97b8",
+      "name": ".?AVNATIONAL_TEAM_CONTAINER@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cf07f8",
+      "rva": "0x4eaf628",
+      "name": ".?AVCLUB_FINANCE_BASE@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cf0cc8",
+      "rva": "0x4eafaf8",
+      "name": ".?AVCLUB_FINANCE@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4cf6078",
+      "rva": "0x4eb5158",
+      "name": ".?AVAWARD@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4d2a24c",
+      "rva": "0x4eee1ac"
+    },
+    {
+      "legacy": "0x4d2e314",
+      "rva": "0x4ef2618"
+    },
+    {
+      "legacy": "0x4d34208",
+      "rva": "0x4eeb938"
+    },
+    {
+      "legacy": "0x4d36acc",
+      "rva": "0x4ef29d8"
+    },
+    {
+      "legacy": "0x4d8be78",
+      "rva": "0x4f49ea8",
+      "name": ".?AVACTUAL_NON_PLAYER@db@@",
+      "offset": 256,
+      "construction": 4
+    },
+    {
+      "legacy": "0x4dc2288",
+      "rva": "0x4f7ec88",
+      "name": ".?AVNATIONAL_TEAM@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4dc91f8",
+      "rva": "0x4f85d08",
+      "name": ".?AVLOAN_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4e195b8",
+      "rva": "0x4fdea78",
+      "name": ".?AVLOAN_OFFER@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4ebd048",
+      "rva": "0x508e9f8"
+    },
+    {
+      "legacy": "0x4ebd1bc",
+      "rva": "0x508eb6c"
+    },
+    {
+      "legacy": "0x4ebd42c",
+      "rva": "0x508eddc"
+    },
+    {
+      "legacy": "0x4ebd504",
+      "rva": "0x508eeb4"
+    },
+    {
+      "legacy": "0x4ed8a58",
+      "rva": "0x50a92e8"
+    },
+    {
+      "legacy": "0x4f392e8",
+      "rva": "0x510f0e8",
+      "name": ".?AVFULL_TRANSFER_OFFER@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4f53f28",
+      "rva": "0x5129d58",
+      "name": ".?AVB_CLUB_CONTRACT@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4f65538",
+      "rva": "0x50e0bf8",
+      "name": ".?AVLEAGUE_BODY_CLUB@db@@",
+      "offset": 0,
+      "construction": 0
+    },
+    {
+      "legacy": "0x4f75f38",
+      "rva": "0x5142d78",
+      "name": ".?AVACTUAL_PLAYER_AND_NON_PLAYER@db@@",
+      "offset": 896,
+      "construction": 4
+    },
+    {
+      "legacy": "0x4fbb698",
+      "rva": "0x5182c28"
+    },
+    {
+      "legacy": "0x4fbb700",
+      "rva": "0x5182c90"
+    },
+    {
+      "legacy": "0x5131588",
+      "rva": "0x52fb788"
+    },
+    {
+      "legacy": "0x56ad378",
+      "rva": "0x5884560"
+    },
+    {
+      "legacy": "0x56c212a",
+      "rva": "0x589982a"
+    },
+    {
+      "legacy": "0x56f23b0",
+      "rva": "0x58ca090"
+    },
+    {
+      "legacy": "0x56f2ef0",
+      "rva": "0x58cab00"
+    },
+    {
+      "legacy": "0x56f32c8",
+      "rva": "0x58cae40"
+    },
+    {
+      "legacy": "0x56f5d08",
+      "rva": "0x58cd818"
+    },
+    {
+      "legacy": "0x56f5de0",
+      "rva": "0x58cd8d0"
+    },
+    {
+      "legacy": "0x56ff311",
+      "rva": "0x58d6f81"
+    },
+    {
+      "legacy": "0x56ff347",
+      "rva": "0x58d6fb7"
+    },
+    {
+      "legacy": "0x57035e8",
+      "rva": "0x58d94e0"
+    },
+    {
+      "legacy": "0x57036d0",
+      "rva": "0x58d95c8"
+    },
+    {
+      "legacy": "0x57036e0",
+      "rva": "0x58d95d8"
+    },
+    {
+      "legacy": "0x57036e8",
+      "rva": "0x58d95e0"
+    },
+    {
+      "legacy": "0x5703710",
+      "rva": "0x58d9608"
+    },
+    {
+      "legacy": "0x5703730",
+      "rva": "0x58d9628"
+    },
+    {
+      "legacy": "0x5703738",
+      "rva": "0x58d9630"
+    },
+    {
+      "legacy": "0x5703768",
+      "rva": "0x58d9660"
+    },
+    {
+      "legacy": "0x5703de0",
+      "rva": "0x58d9cd8"
+    },
+    {
+      "legacy": "0x5708a48",
+      "rva": "0x58e05d8"
+    },
+    {
+      "legacy": "0x5708a50",
+      "rva": "0x58e05e0"
+    },
+    {
+      "legacy": "0x5708bb8",
+      "rva": "0x58e0780"
+    },
+    {
+      "legacy": "0x5709280",
+      "rva": "0x58e0de8"
+    }
+  ],
+  "codeAnchors": [
+    [
+      23780416,
+      23781504,
+      694,
+      "62e7da7a88e9a6687e45dd8c6332ac696b125539446775ba715fa824123ccb0b"
+    ],
+    [
+      23817456,
+      23818544,
+      1097,
+      "4fc938d8ac384609e86136c6065dab9b913e880d32eb29e13ff65346e6f1358c"
+    ],
+    [
+      854208,
+      854160,
+      1323,
+      "b171e4425f609d8c5ba69917dc553e7155ee64b1013db7f6f6be405c70ac4a5a"
+    ],
+    [
+      77324624,
+      77325632,
+      1132,
+      "87ca4bbf622061769946ac83f6907cec6564132982d0eaa077f8b5c29604d2da"
+    ]
+  ],
+  "evidence": [
+    "20 vtables matched by exact RTTI class, this-offset and construction displacement.",
+    "Four training functions uniquely matched the previous captured instructions with RIP references and call/jump displacements masked; all other instruction bytes match.",
+    "Role getters checked through FULL/BASIC/LOAN/B_CLUB vtables; human predicate/getter checked through the live manager vtable.",
+    "Registry roots checked against live bounds; current date, human manager and medical globals inspected in the loaded save."
+  ]
+}

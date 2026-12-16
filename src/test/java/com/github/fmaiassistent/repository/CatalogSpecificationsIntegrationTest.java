@@ -25,6 +25,24 @@ class CatalogSpecificationsIntegrationTest {
     @Autowired private CompetitionRepository competitions;
 
     @Test
+    void shortlistRestrictsPagesAndCountsAndAnEmptyShortlistNeverShowsTheWholeCatalog() {
+        var club = clubs.save(club("Test club", "League", "Nation", "Male", 1L));
+        players.saveAll(List.of(
+                player("Target", 101L, 23, 151, 160, 18, 20_000, club),
+                player("Other", 102L, 31, 145, 145, 12, 60_000, club)));
+        var shortlist = CatalogSpecifications.players(PlayerFilterCriteria.empty(), List.of(101L, 999L));
+        assertThat(players.count(shortlist)).isEqualTo(1);
+        assertThat(players.findAll(shortlist, org.springframework.data.domain.PageRequest.of(0, 1)).getContent())
+                .extracting(PlayerEntity::getUniqueId).containsExactly(101L);
+        var otherFilter = new PlayerFilterCriteria("Other", null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, false, false, false, Map.of(), Map.of());
+        assertThat(players.count(CatalogSpecifications.players(otherFilter, List.of(101L)))).isZero();
+        assertThat(players.count(CatalogSpecifications.players(PlayerFilterCriteria.empty(), List.of()))).isZero();
+        assertThat(players.count(CatalogSpecifications.players(PlayerFilterCriteria.empty(), null))).isEqualTo(2);
+    }
+
+    @Test
     void filtersPlayersInTheDatabaseAcrossCatalogRelationshipsAndNumericFields() {
         CompetitionEntity eredivisie = competition("Eredivisie", "Netherlands", "Male", 1L);
         competitions.save(eredivisie);
@@ -47,21 +65,21 @@ class CatalogSpecificationsIntegrationTest {
                 null, null, null, null, null,
                 null, null, null, null, null, null,
                 null, null, null, null, null, null,
-                null, null, null, Map.of(), Map.of()))))
+                null, null, null, false, false, false, Map.of(), Map.of()))))
                 .extracting(PlayerEntity::getUniqueId).containsExactly(101L);
         assertThat(players.findAll(CatalogSpecifications.players(new PlayerFilterCriteria(
                 null, "Male", "Netherlands", "Eredivisie", "sc Heerenveen",
                 null, null, null, null, "Dutch",
                 null, null, null, null, null, null,
                 null, null, null, null, null, null,
-                null, null, null, Map.of(), Map.of()))))
+                null, null, null, false, false, false, Map.of(), Map.of()))))
                 .extracting(PlayerEntity::getUniqueId).containsExactlyInAnyOrder(101L, 102L);
         assertThat(players.findAll(CatalogSpecifications.players(new PlayerFilterCriteria(
                 null, null, null, null, null,
                 18, 24, null, null, null,
                 null, null, null, null, null, null,
                 150, null, 155, null, null, null,
-                null, null, 30_000L, Map.of("DEFENDER_CENTRAL", 15), Map.of()))))
+                null, null, 30_000L, false, false, false, Map.of("DEFENDER_CENTRAL", 15), Map.of()))))
                 .extracting(PlayerEntity::getUniqueId).containsExactly(101L);
 
         PlayerFilterCriteria filter = new PlayerFilterCriteria(
@@ -70,11 +88,88 @@ class CatalogSpecificationsIntegrationTest {
                 null, null, null, null, null, null,
                 150, null, 155, null, null, null,
                 null, null, 30_000L,
+                false, false, false,
                 Map.of("DEFENDER_CENTRAL", 15), Map.of());
 
         assertThat(players.findAll(CatalogSpecifications.players(filter)))
                 .extracting(PlayerEntity::getUniqueId)
                 .containsExactly(101L);
+    }
+
+    @Test
+    void filtersPlayersByEachListingStatusAndByBothTogether() {
+        players.saveAll(List.of(
+                PlayerEntity.fromExportRow(Map.of("unique_id", 201L, "name", "Transfer only",
+                        "transfer_listed", true, "listed_for_loan", false)),
+                PlayerEntity.fromExportRow(Map.of("unique_id", 202L, "name", "Loan only",
+                        "transfer_listed", false, "listed_for_loan", true)),
+                PlayerEntity.fromExportRow(Map.of("unique_id", 203L, "name", "Both listings",
+                        "transfer_listed", true, "listed_for_loan", true)),
+                PlayerEntity.fromExportRow(Map.of("unique_id", 204L, "name", "Unknown listings"))));
+
+        assertThat(players.findAll(CatalogSpecifications.players(listingFilter(true, false))))
+                .extracting(PlayerEntity::getUniqueId).containsExactlyInAnyOrder(201L, 203L);
+        assertThat(players.findAll(CatalogSpecifications.players(listingFilter(false, true))))
+                .extracting(PlayerEntity::getUniqueId).containsExactlyInAnyOrder(202L, 203L);
+        assertThat(players.findAll(CatalogSpecifications.players(listingFilter(true, true))))
+                .extracting(PlayerEntity::getUniqueId).containsExactly(203L);
+        var listedShortlist = CatalogSpecifications.players(listingFilter(true, false), List.of(202L, 203L));
+        assertThat(players.findAll(listedShortlist)).extracting(PlayerEntity::getUniqueId).containsExactly(203L);
+        assertThat(players.count(listedShortlist)).isEqualTo(1);
+        assertThat(players.findAll(CatalogSpecifications.players(PlayerFilterCriteria.empty())))
+                .extracting(PlayerEntity::getUniqueId).containsExactlyInAnyOrder(201L, 202L, 203L, 204L);
+    }
+
+    @Test
+    void withoutClubFilterHandlesEmptyNamesAndRelationshipsAndCombinesWithOtherFilters() {
+        var club = clubs.save(club("Test club", "League", "Nation", "Male", 1L));
+        var registered = PlayerEntity.fromExportRow(Map.of("unique_id", 305L, "name", "Registered"));
+        registered.setClubEntity(club);
+        var playing = PlayerEntity.fromExportRow(Map.of("unique_id", 306L, "name", "Playing"));
+        playing.setPlayingClubEntity(club);
+        players.saveAll(List.of(
+                PlayerEntity.fromExportRow(Map.of("unique_id", 301L, "name", "Free null")),
+                PlayerEntity.fromExportRow(Map.of("unique_id", 302L, "name", "Free blank",
+                        "club", "", "playing_club", "  ")),
+                PlayerEntity.fromExportRow(Map.of("unique_id", 303L, "name", "Contracted",
+                        "club", "Unlinked club")),
+                PlayerEntity.fromExportRow(Map.of("unique_id", 304L, "name", "On loan",
+                        "playing_club", "Unlinked club")),
+                registered, playing));
+        var filter = new PlayerFilterCriteria(
+                null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null,
+                false, false, true, Map.of(), Map.of());
+        assertThat(filter.isEmpty()).isFalse();
+        assertThat(PlayerFilterCriteria.empty().isEmpty()).isTrue();
+        var specification = CatalogSpecifications.players(filter);
+        assertThat(players.findAll(specification)).extracting(PlayerEntity::getUniqueId)
+                .containsExactlyInAnyOrder(301L, 302L);
+        assertThat(players.count(specification)).isEqualTo(2);
+        assertThat(players.findAll(specification, org.springframework.data.domain.PageRequest.of(0, 1))
+                .getTotalElements()).isEqualTo(2);
+        assertThat(players.findAll(CatalogSpecifications.players(filter, List.of(302L, 303L))))
+                .extracting(PlayerEntity::getUniqueId).containsExactly(302L);
+        var namedFilter = new PlayerFilterCriteria(
+                "blank", null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null,
+                false, false, true, Map.of(), Map.of());
+        assertThat(players.findAll(CatalogSpecifications.players(namedFilter)))
+                .extracting(PlayerEntity::getUniqueId).containsExactly(302L);
+        assertThat(players.count(CatalogSpecifications.players(PlayerFilterCriteria.empty()))).isEqualTo(6);
+    }
+
+    private static PlayerFilterCriteria listingFilter(boolean transferListedOnly, boolean loanListedOnly) {
+        PlayerFilterCriteria filter = new PlayerFilterCriteria(
+                null, null, null, null, null,
+                null, null, null, null, null,
+                null, null, null, null, null, null,
+                null, null, null, null, null, null,
+                null, null, null, transferListedOnly, loanListedOnly, false, Map.of(), Map.of());
+        assertThat(filter.isEmpty()).isFalse();
+        return filter;
     }
 
     private static CompetitionEntity competition(

@@ -9,6 +9,7 @@ import com.github.fmaiassistent.staff.StaffAttributeDefinitions;
 import com.github.fmaiassistent.staff.StaffRoleRatingCalculator;
 import com.github.fmaiassistent.service.*;
 import com.github.fmaiassistent.recruitment.RecruitmentCaseService;
+import com.github.fmaiassistent.shortlist.FmfShortlistFile;
 import com.github.fmaiassistent.shortlist.ShortlistFileService;
 import com.github.fmaiassistent.codex.CodexConversationService;
 import com.github.fmaiassistent.antigravity.AntigravityConversationService;
@@ -20,6 +21,7 @@ import com.github.fmaiassistent.snapshot.RefreshCoordinator;
 import com.github.fmaiassistent.domain.enums.MoneyCurrency;
 import com.github.fmaiassistent.domain.enums.DesktopMemoryPreset;
 import com.github.fmaiassistent.desktop.DesktopMemorySettings;
+import com.github.fmaiassistent.domain.enums.ScoutingMode;
 import com.github.fmaiassistent.repository.*;
 import com.github.fmaiassistent.player.AttributeDefinitions;
 import com.github.fmaiassistent.player.FieldDef;
@@ -47,6 +49,7 @@ import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.notification.Notification;
+import com.vaadin.flow.component.notification.NotificationVariant;
 import com.vaadin.flow.component.orderedlayout.FlexComponent;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
@@ -59,6 +62,7 @@ import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.component.dependency.CssImport;
 import com.vaadin.flow.data.provider.DataProvider;
+import com.vaadin.flow.data.provider.Query;
 import com.vaadin.flow.data.provider.QuerySortOrder;
 import com.vaadin.flow.data.provider.SortDirection;
 import com.vaadin.flow.router.PageTitle;
@@ -120,8 +124,11 @@ public class MainView extends VerticalLayout {
     private final AppSettingsService settings;
     private final ManagedClubContextService managedClubContexts;
     private final DesktopMemorySettings memorySettings;
+    private final ScoutSettingsService scoutSettings;
+    private final ScoutReportService scouting;
     private final SnapshotStatusService snapshots;
     private final ContractRepository contracts;
+    private final ShortlistFileService shortlistFiles;
     private final UpdatePanel updatesDialog;
 
     private final Dialog loadingDialog = new Dialog();
@@ -135,6 +142,18 @@ public class MainView extends VerticalLayout {
     private final Span optionalDataWarning = new Span("Some extra data unavailable");
     private final Button settingsButton = new Button(VaadinIcon.COG.create());
     private final Button filterButton = new Button("Filter", VaadinIcon.FILTER.create());
+    private final Button uploadShortlistButton = new Button("Upload shortlist", VaadinIcon.UPLOAD.create());
+    private final Button createShortlistButton = new Button("Create shortlist", VaadinIcon.DOWNLOAD.create());
+    private final Button clearShortlistButton = new Button("Clear shortlist");
+    private List<Long> shortlistPlayerIds;
+    private String shortlistName;
+    private final Button scoutAllButton = new Button("Scout all players in view", VaadinIcon.SEARCH.create());
+    private final Dialog scoutingDialog = new Dialog();
+    private final ProgressBar scoutingProgress = new ProgressBar();
+    private final Span scoutingPhase = new Span();
+    private final Button cancelScoutingButton = new Button("Cancel");
+    private boolean scoutingCancellationRequested;
+    private CompletableFuture<ScoutReportService.Result> scoutingTask;
     private final Span status = new Span();
     private Instant lastFreshnessPoll;
     private Boolean lastStale;
@@ -179,6 +198,8 @@ public class MainView extends VerticalLayout {
             FixtureRepository fixtures,
             AppSettingsService settings,
             DesktopMemorySettings memorySettings,
+            ScoutSettingsService scoutSettings,
+            ScoutReportService scouting,
             SnapshotStatusService snapshots,
             CodexConversationService codexConversations,
             AntigravityConversationService antigravityConversations,
@@ -200,8 +221,11 @@ public class MainView extends VerticalLayout {
         this.settings = settings;
         this.managedClubContexts = managedClubContexts;
         this.memorySettings = memorySettings;
+        this.scoutSettings = scoutSettings;
+        this.scouting = scouting;
         this.snapshots = snapshots;
         this.contracts = contracts;
+        this.shortlistFiles = shortlistFiles;
         this.updatesDialog = new UpdatePanel(updates);
         this.aiAssistant = new AiAssistantView(
                 codexConversations, antigravityConversations, copilotConversations,
@@ -241,6 +265,7 @@ public class MainView extends VerticalLayout {
         });
         configureGrid(recruitmentGrid);
         configureLoadingDialog();
+        configureScoutingDialog();
         playersGrid.addItemClickListener(event -> openPlayerDetailsDialog(event.getItem()));
         staffGrid.addItemClickListener(event -> openStaffDetailsDialog(event.getItem()));
         fixturesGrid.addItemClickListener(event -> openOpponentDetailsDialog(event.getItem()));
@@ -345,7 +370,24 @@ public class MainView extends VerticalLayout {
         workspaceDescription.addClassName("workspace-description");
         Div heading = new Div(workspaceSection, workspaceTitle, workspaceDescription);
         heading.addClassName("workspace-heading-copy");
-        Div header = new Div(heading, filterButton);
+        uploadShortlistButton.addClickListener(event -> openShortlistUploadDialog());
+        createShortlistButton.addClickListener(event -> openShortlistCreationDialog());
+        clearShortlistButton.setVisible(false);
+        clearShortlistButton.addClickListener(event -> {
+            shortlistPlayerIds = null;
+            shortlistName = null;
+            clearShortlistButton.setVisible(false);
+            updateStatus(null);
+            showPlayers();
+        });
+        scoutAllButton.setTooltipText("Create scout reports for all players matching the current filters, across all pages");
+        scoutAllButton.setEnabled(scouting.isSupported() && !scouting.isRunning());
+        scoutAllButton.addClickListener(event -> confirmBulkScouting());
+        HorizontalLayout actions = new HorizontalLayout(uploadShortlistButton, createShortlistButton,
+                clearShortlistButton, scoutAllButton, filterButton);
+        actions.setAlignItems(Alignment.CENTER);
+        actions.getStyle().set("flex-wrap", "wrap").set("justify-content", "flex-end");
+        Div header = new Div(heading, actions);
         header.addClassName("workspace-heading");
         return header;
     }
@@ -396,6 +438,10 @@ public class MainView extends VerticalLayout {
         aiAssistantTab.addComponentAsFirst(VaadinIcon.CHAT.create());
         tabs.addSelectedChangeListener(event -> {
             updateWorkspaceHeading(event.getSelectedTab());
+            uploadShortlistButton.setVisible(event.getSelectedTab() == playersTab);
+            createShortlistButton.setVisible(event.getSelectedTab() == playersTab);
+            clearShortlistButton.setVisible(event.getSelectedTab() == playersTab && shortlistPlayerIds != null);
+            scoutAllButton.setVisible(event.getSelectedTab() == playersTab);
             filterButton.setVisible(event.getSelectedTab() == playersTab
                     || event.getSelectedTab() == staffTab
                     || event.getSelectedTab() == clubsTab
@@ -480,6 +526,129 @@ public class MainView extends VerticalLayout {
                     loadButton.setIcon(VaadinIcon.DATABASE.create());
                     loadButton.removeClassName("is-loading");
                 }));
+    }
+
+    private void configureScoutingDialog() {
+        scoutingDialog.setHeaderTitle("Creating scout reports");
+        scoutingDialog.setCloseOnEsc(false);
+        scoutingDialog.setCloseOnOutsideClick(false);
+        scoutingDialog.setWidth("440px");
+        scoutingDialog.setMaxWidth("calc(100vw - 32px)");
+        scoutingPhase.getElement().setAttribute("aria-live", "polite");
+        scoutingProgress.setIndeterminate(true);
+        scoutingDialog.add(new VerticalLayout(scoutingPhase, scoutingProgress));
+        cancelScoutingButton.addClickListener(event -> {
+            if (scoutingTask != null && scouting.cancel(scoutingTask)) {
+                scoutingCancellationRequested = true;
+                cancelScoutingButton.setText("Cancelling...");
+                cancelScoutingButton.setEnabled(false);
+            }
+            updateScoutingProgress();
+        });
+        scoutingDialog.getFooter().add(cancelScoutingButton);
+    }
+
+    private void confirmBulkScouting() {
+        PlayerFilterCriteria capturedFilter = playerFilter;
+        if (shortlistPlayerIds != null) {
+            var provider = playersGrid.getDataProvider();
+            int count = provider.size(new Query<>());
+            List<Long> targets = count == 0 ? List.of() : provider.fetch(new Query<>(
+                    0, count, playersGrid.getDataCommunicator().getBackEndSorting(), null, null))
+                    .map(PlayerEntity::getUniqueId).toList();
+            confirmBulkScouting(targets.size(), () -> scouting.scoutPlayers(targets));
+            return;
+        }
+        long count = players.countPlayers(capturedFilter);
+        confirmBulkScouting(count, () -> scouting.scoutFiltered(capturedFilter));
+    }
+
+    private void confirmBulkScouting(long count,
+            java.util.function.Supplier<CompletableFuture<ScoutReportService.Result>> action) {
+        if (count <= 100 || !scoutSettings.warnForLargeBatch()) {
+            startScouting(action);
+            return;
+        }
+        Dialog confirmation = new Dialog();
+        confirmation.setHeaderTitle("Scout " + count + " players?");
+        confirmation.setWidth("440px");
+        confirmation.setMaxWidth("calc(100vw - 32px)");
+        Checkbox suppressWarning = new Checkbox("Don't show again");
+        confirmation.add(new VerticalLayout(
+                new Span("Creating scout reports for " + count + " players can take a long time. You can cancel scouting after the current report finishes. FM keeps up to 100 entries in the scouting centre; completed reports remain available on player profiles."),
+                suppressWarning));
+        Button proceed = new Button("Continue", event -> {
+            if (suppressWarning.getValue()) {
+                scoutSettings.saveWarnForLargeBatch(false);
+            }
+            confirmation.close();
+            startScouting(action);
+        });
+        proceed.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        confirmation.getFooter().add(new Button("Cancel", event -> confirmation.close()), proceed);
+        confirmation.open();
+    }
+
+    private void startScouting(java.util.function.Supplier<CompletableFuture<ScoutReportService.Result>> action) {
+        if (scoutingTask != null || scouting.isRunning()) {
+            Notification.show("Scouting is already running", 3000, Notification.Position.TOP_CENTER);
+            return;
+        }
+        try {
+            scoutingTask = Objects.requireNonNull(action.get());
+            scoutingCancellationRequested = false;
+            cancelScoutingButton.setText("Cancel");
+            cancelScoutingButton.setEnabled(true);
+            scoutAllButton.setEnabled(false);
+            scoutAllButton.setText("Scouting...");
+            scoutAllButton.addClassName("is-loading");
+            loadButton.setEnabled(false);
+            scoutingProgress.setIndeterminate(true);
+            scoutingPhase.setText("Preparing scout reports...");
+            scoutingDialog.open();
+            getUI().ifPresent(ui -> ui.setPollInterval(LOADING_POLL_INTERVAL_MS));
+            updateScoutingProgress();
+        } catch (RuntimeException exception) {
+            scoutingTask = null;
+            Notification.show("Scouting failed: " + exception.getMessage(), 8000, Notification.Position.TOP_CENTER);
+        }
+    }
+
+    private void updateScoutingProgress() {
+        if (scoutingTask == null) {
+            scoutAllButton.setEnabled(scouting.isSupported() && !scouting.isRunning());
+            return;
+        }
+        ScoutReportService.Progress progress = scouting.progress();
+        if (progress != null) {
+            scoutingPhase.setText(scoutingCancellationRequested
+                    ? "Finishing the current report before stopping..." : progress.message());
+            scoutingProgress.setIndeterminate(progress.total() <= 0);
+            if (progress.total() > 0) {
+                scoutingProgress.setValue(Math.clamp((double) progress.completed() / progress.total(), 0, 1));
+            }
+        }
+        if (!scoutingTask.isDone()) {
+            return;
+        }
+        try {
+            ScoutReportService.Result result = scoutingTask.join();
+            Notification.show((result.cancelled() ? "Scouting cancelled: " : "Scout reports: ")
+                    + result.created() + " created, " + result.updated()
+                    + " updated, " + result.skipped() + " skipped", 6000, Notification.Position.TOP_CENTER);
+        } catch (CompletionException exception) {
+            Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+            Notification.show("Scouting failed: " + cause.getMessage(), 8000, Notification.Position.TOP_CENTER);
+        } finally {
+            scoutingTask = null;
+            scoutingDialog.close();
+            scoutAllButton.setText("Scout all players in view");
+            scoutAllButton.removeClassName("is-loading");
+            scoutAllButton.setEnabled(scouting.isSupported() && !scouting.isRunning());
+            loadButton.setEnabled(true);
+            getUI().ifPresent(ui -> ui.setPollInterval(loadingDialog.isOpened()
+                    ? LOADING_POLL_INTERVAL_MS : 1000));
+        }
     }
 
     private void refreshFreshnessBadge(boolean manual) {
@@ -612,6 +781,10 @@ public class MainView extends VerticalLayout {
 
     private void onPoll(PollEvent event) {
         updatesDialog.refresh();
+        updateScoutingProgress();
+        if (scoutingTask != null) {
+            return;
+        }
         if (loadingDialog.isOpened()) {
             updateLoadingPhase();
             return;
@@ -696,9 +869,96 @@ public class MainView extends VerticalLayout {
         PlayerFilterCriteria activeFilter = playerFilter;
         setPlayerGrid(columns, activeFilter);
         setFilterActive(!playerFilter.isEmpty());
-        if (!playerFilter.isEmpty()) {
+        if (shortlistPlayerIds != null) {
+            long loaded = players.countPlayers(PlayerFilterCriteria.empty(), shortlistPlayerIds);
+            long showing = activeFilter.isEmpty() ? loaded : players.countPlayers(activeFilter, shortlistPlayerIds);
+            status.setText("Shortlist: " + shortlistName + " | Showing " + showing + " players | "
+                    + loaded + " of " + shortlistPlayerIds.size() + " found in loaded snapshot"
+                    + (loaded < shortlistPlayerIds.size() ? " | Missing players are not in the loaded snapshot" : ""));
+        } else if (!activeFilter.isEmpty()) {
             status.setText("Filtered players " + players.countPlayers(activeFilter)
                     + " | Total players " + players.countPlayers());
+        }
+    }
+
+    private void openShortlistCreationDialog() {
+        int maxPlayers = FmfShortlistFile.MAX_EXPORT_PLAYERS;
+        List<PlayerEntity> visiblePlayers = playersGrid.getDataProvider().fetch(new Query<>(
+                0, maxPlayers + 1, playersGrid.getDataCommunicator().getBackEndSorting(), null, null)).toList();
+        if (visiblePlayers.size() > maxPlayers) {
+            Notification.show("A shortlist can contain up to " + maxPlayers
+                    + " players. Narrow the Players view before exporting.", 6000, Notification.Position.TOP_CENTER)
+                    .addThemeVariants(NotificationVariant.LUMO_WARNING);
+            return;
+        }
+        if (visiblePlayers.isEmpty()) {
+            Notification.show("There are no players to export in the current view.", 4000, Notification.Position.TOP_CENTER);
+            return;
+        }
+
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Create shortlist");
+        TextField name = new TextField("Shortlist name");
+        name.setRequiredIndicatorVisible(true);
+        dialog.add(new VerticalLayout(new Span(visiblePlayers.size() + " players from the current view"), name));
+
+        Button create = new Button("Create", event -> {
+            if (name.getValue().isBlank()) {
+                name.setErrorMessage("Enter a shortlist name.");
+                name.setInvalid(true);
+                return;
+            }
+            try {
+                var shortlist = shortlistFiles.createFromPlayers(name.getValue(), visiblePlayers);
+                dialog.close();
+                Notification.show("Shortlist saved to " + shortlist.path(), 6000, Notification.Position.TOP_CENTER);
+            } catch (IllegalArgumentException | IllegalStateException exception) {
+                Notification.show(exception.getMessage(), 6000, Notification.Position.TOP_CENTER)
+                        .addThemeVariants(NotificationVariant.LUMO_ERROR);
+            }
+        });
+        create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        dialog.getFooter().add(new Button("Cancel", event -> dialog.close()), create);
+        dialog.open();
+    }
+
+    private void openShortlistUploadDialog() {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Upload shortlist");
+        dialog.setWidth("480px");
+        dialog.setMaxWidth("calc(100vw - 32px)");
+        com.vaadin.flow.server.streams.UploadHandler handler = event -> {
+            try (var input = event.getInputStream()) {
+                var shortlist = shortlistFiles.read(input);
+                event.getUI().access(() -> {
+                    if (dialog.isOpened()) {
+                        applyShortlist(shortlist);
+                        dialog.close();
+                    }
+                });
+            } catch (IOException | IllegalArgumentException exception) {
+                event.reject("Could not read shortlist");
+                event.getUI().access(() -> Notification.show("Could not read shortlist: "
+                        + exception.getMessage(), 6000, Notification.Position.TOP_CENTER));
+            }
+        };
+        var upload = new com.vaadin.flow.component.upload.Upload(handler);
+        upload.setAcceptedFileExtensions(".fmf");
+        upload.setMaxFiles(1);
+        upload.setMaxFileSize(ShortlistFileService.MAX_UPLOAD_BYTES);
+        upload.addFileRejectedListener(event -> Notification.show(event.getErrorMessage()));
+        dialog.add(new Span("Upload an FM27 .fmf shortlist to show its players from the loaded snapshot. Player filters will be reset."), upload);
+        dialog.getFooter().add(new Button("Cancel", event -> dialog.close()));
+        dialog.open();
+    }
+
+    private void applyShortlist(FmfShortlistFile.Shortlist shortlist) {
+        shortlistPlayerIds = shortlist.playerUniqueIds().stream().distinct().toList();
+        shortlistName = shortlist.name();
+        playerFilter = PlayerFilterCriteria.empty();
+        if (tabs.getSelectedTab() == playersTab) {
+            clearShortlistButton.setVisible(true);
+            showPlayers();
         }
     }
 
@@ -1185,10 +1445,11 @@ public class MainView extends VerticalLayout {
                 }
             }
         }
+        List<Long> capturedShortlist = shortlistPlayerIds;
         playersGrid.setDataProvider(DataProvider.fromCallbacks(
-                query -> players.findPlayerPage(filter, pageable(query.getPage(), query.getPageSize(),
+                query -> players.findPlayerPage(filter, capturedShortlist, pageable(query.getPage(), query.getPageSize(),
                         query.getSortOrders(), MainView::playerSortProperty)).stream(),
-                query -> boundedCount(players.countPlayers(filter))));
+                query -> boundedCount(players.countPlayers(filter, capturedShortlist))));
         content.removeAll();
         content.setSizeFull();
         content.add(playersGrid);
@@ -1375,7 +1636,11 @@ public class MainView extends VerticalLayout {
                         new DetailField("Age", player.getAge()),
                         new DetailField("Current ability", player.getCa()),
                         new DetailField("Potential ability", player.getPa()))), detailTabs, detailContent);
-        dialog.getFooter().add(close);
+        Button scoutPlayer = new Button("Scout this player", VaadinIcon.SEARCH.create());
+        scoutPlayer.setEnabled(player.getUniqueId() != null && player.getUniqueId() > 0
+                && scouting.isSupported() && !scouting.isRunning());
+        scoutPlayer.addClickListener(event -> startScouting(() -> scouting.scoutPlayer(player.getUniqueId())));
+        dialog.getFooter().add(scoutPlayer, close);
         dialog.open();
     }
 
@@ -1600,6 +1865,16 @@ public class MainView extends VerticalLayout {
         DesktopMemoryPreset initialPreset = savedPreset;
         Span currentMemory = new Span(String.format(Locale.ROOT, "Current app limit: %.1f GB",
                 Runtime.getRuntime().maxMemory() / (1024.0 * 1024 * 1024)));
+        Select<ScoutingMode> scoutingSelect = new Select<>();
+        scoutingSelect.setLabel("Scout reports");
+        scoutingSelect.setItems(ScoutingMode.values());
+        scoutingSelect.setItemLabelGenerator(ScoutingMode::label);
+        scoutingSelect.setValue(scoutSettings.mode());
+        scoutingSelect.setWidthFull();
+        Span scoutingHelp = new Span("Reports use your club's best scout. In 20/20 mode, judging ability and potential are temporarily raised for each report and restored immediately afterwards. This choice is saved in the database.");
+        scoutingHelp.getStyle().set("font-size", "var(--lumo-font-size-s)");
+        Checkbox warnForLargeBatch = new Checkbox("Warn before scouting more than 100 players");
+        warnForLargeBatch.setValue(scoutSettings.warnForLargeBatch());
 
         Span file = new Span("Stored in " + settings.settingsPath());
         file.getStyle()
@@ -1607,7 +1882,8 @@ public class MainView extends VerticalLayout {
                 .set("color", "var(--lumo-secondary-text-color)")
                 .set("overflow-wrap", "anywhere");
 
-        VerticalLayout layout = new VerticalLayout(currencySelect, memorySelect, currentMemory, error, file);
+        VerticalLayout layout = new VerticalLayout(currencySelect, memorySelect, currentMemory, error, file,
+                scoutingSelect, scoutingHelp, warnForLargeBatch);
         layout.setPadding(false);
         layout.setSpacing(true);
         layout.addClassName("settings-content");
@@ -1620,6 +1896,8 @@ public class MainView extends VerticalLayout {
             try {
                 if (memoryChanged) memorySettings.save(memorySelect.getValue());
                 settings.saveCurrency(chosenCurrency);
+                scoutSettings.saveMode(scoutingSelect.getValue());
+                scoutSettings.saveWarnForLargeBatch(warnForLargeBatch.getValue());
             } catch (IOException | IllegalStateException exception) {
                 error.setText("Could not save settings. Check that the app folder is writable and try again.");
                 error.setVisible(true);
@@ -1656,6 +1934,14 @@ public class MainView extends VerticalLayout {
         ComboBox<String> playingNation = comboBox("Playing nation", players.findPlayingNations(), playerFilter.playingNation());
         ComboBox<String> playingCompetition = comboBox("Playing competition", players.findPlayingCompetitions(), playerFilter.playingCompetition());
         ComboBox<String> club = comboBox("Club", players.findClubs(), playerFilter.club());
+        Checkbox withoutClub = new Checkbox("Only players without a club", playerFilter.withoutClubOnly());
+        club.setEnabled(!withoutClub.getValue());
+        withoutClub.addValueChangeListener(event -> {
+            if (event.getValue()) {
+                club.clear();
+            }
+            club.setEnabled(!event.getValue());
+        });
         ComboBox<String> nationality = comboBox("Nationality", competitions.findNations(), playerFilter.nationality());
         nationality.setValue(nullSafeValue(playerFilter.nationality()));
 
@@ -1676,6 +1962,8 @@ public class MainView extends VerticalLayout {
         LongField askingMin = new LongField("Asking price min", playerFilter.askingPriceMin());
         LongField askingMax = new LongField("Asking price max", playerFilter.askingPriceMax());
         LongField salaryMax = new LongField("Weekly Salary max", playerFilter.salaryMax());
+        Checkbox transferListed = new Checkbox("Transfer listed only", playerFilter.transferListedOnly());
+        Checkbox loanListed = new Checkbox("Loan listed only", playerFilter.loanListedOnly());
         DatePicker contractFrom = new DatePicker("Contract end from");
         contractFrom.setValue(playerFilter.contractEndDateFrom());
         DatePicker contractTo = new DatePicker("Contract end to");
@@ -1686,15 +1974,16 @@ public class MainView extends VerticalLayout {
                 playingNation, playingCompetition,
                 ageMin, ageMax,
                 heightMin, heightMax,
-                club, salaryMax.field(),
+                club, withoutClub,
+                nationality, salaryMax.field(),
                 askingMin.field(), askingMax.field(),
+                transferListed, loanListed,
                 contractFrom, contractTo,
                 caMin, caMax,
                 paMin, paMax,
                 currentRepMin, currentRepMax,
                 homeRepMin, homeRepMax,
-                worldRepMin, worldRepMax,
-                nationality
+                worldRepMin, worldRepMax
                 );
         basicFilters.setResponsiveSteps(
                 new FormLayout.ResponsiveStep("0", 1),
@@ -1753,6 +2042,7 @@ public class MainView extends VerticalLayout {
                     currentRepMin, currentRepMax, homeRepMin, homeRepMax,
                     worldRepMin, worldRepMax, caMin, caMax, paMin, paMax,
                     askingMin, askingMax, salaryMax, contractFrom, contractTo,
+                    transferListed, loanListed, withoutClub,
                     selectedPositions, attributeFields, attributeLayout);
             if (next == null) {
                 return;
@@ -1794,6 +2084,7 @@ public class MainView extends VerticalLayout {
                     currentRepMin, currentRepMax, homeRepMin, homeRepMax,
                     worldRepMin, worldRepMax, caMin, caMax, paMin, paMax,
                     askingMin, askingMax, salaryMax, contractFrom, contractTo,
+                    transferListed, loanListed, withoutClub,
                     selectedPositions, attributeFields, attributeLayout);
             if (next == null) {
                 return;
@@ -1821,8 +2112,8 @@ public class MainView extends VerticalLayout {
 
         Button clear = new Button("Clear", VaadinIcon.TRASH.create(), event -> {
             playerFilter = PlayerFilterCriteria.empty();
-            showPlayers();
             updateStatus(null);
+            showPlayers();
             dialog.close();
         });
         Button cancel = new Button("Cancel", VaadinIcon.CLOSE_SMALL.create(), event -> dialog.close());
@@ -1861,6 +2152,9 @@ public class MainView extends VerticalLayout {
             LongField salaryMax,
             DatePicker contractFrom,
             DatePicker contractTo,
+            Checkbox transferListed,
+            Checkbox loanListed,
+            Checkbox withoutClub,
             Map<String, PositionLevel> selectedPositions,
             Map<String, IntegerField> attributeFields,
             Div attributeLayout) {
@@ -1880,7 +2174,7 @@ public class MainView extends VerticalLayout {
                 gender.getValue(),
                 playingNation.getValue(),
                 playingCompetition.getValue(),
-                club.getValue(),
+                withoutClub.getValue() ? "" : club.getValue(),
                 ageMin.getValue(), ageMax.getValue(),
                 heightMin.getValue(), heightMax.getValue(),
                 nationality.getValue(),
@@ -1892,6 +2186,7 @@ public class MainView extends VerticalLayout {
                 contractFrom.getValue(), contractTo.getValue(),
                 askingMin.value(), askingMax.value(),
                 salaryMax.value(),
+                transferListed.getValue(), loanListed.getValue(), withoutClub.getValue(),
                 selectedPositionMinimums(selectedPositions),
                 selectedAttributeMinimums(attributeFields));
     }

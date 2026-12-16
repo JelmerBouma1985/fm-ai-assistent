@@ -33,6 +33,15 @@ public final class CatalogSpecifications {
     private CatalogSpecifications() {
     }
 
+    /** Null selects the whole catalog; an empty shortlist deliberately selects no players. */
+    public static Specification<PlayerEntity> players(PlayerFilterCriteria criteria, List<Long> uniqueIds) {
+        Specification<PlayerEntity> filtered = players(criteria);
+        if (uniqueIds == null) return filtered;
+        List<Long> captured = List.copyOf(uniqueIds);
+        return filtered.and((root, query, builder) -> captured.isEmpty()
+                ? builder.disjunction() : root.get("uniqueId").in(captured));
+    }
+
     public static Specification<PlayerEntity> players(PlayerFilterCriteria criteria) {
         PlayerFilterCriteria filter = criteria == null ? PlayerFilterCriteria.empty() : criteria;
         return (root, query, builder) -> {
@@ -43,6 +52,15 @@ public final class CatalogSpecifications {
             equalIgnoreCase(builder, joins.playingCompetition().get("nation"), filter.playingNation(), predicates);
             equalIgnoreCase(builder, joins.playingCompetition().get("name"), filter.playingCompetition(), predicates);
             club(builder, root, joins.registeredClub(), joins.playingClub(), filter.club(), predicates);
+            if (filter.withoutClubOnly()) {
+                predicates.add(builder.isNull(root.get("clubEntity")));
+                predicates.add(builder.isNull(root.get("playingClubEntity")));
+                for (String field : List.of("club", "playingClub")) {
+                    predicates.add(builder.or(
+                            builder.isNull(root.get(field)),
+                            builder.equal(builder.trim(root.get(field)), "")));
+                }
+            }
             equalIgnoreCase(builder, root.get("nationality"), filter.nationality(), predicates);
             integerRange(builder, root.get("age"), filter.ageMin(), filter.ageMax(), predicates);
             integerRange(builder, root.get("heightCm"), filter.heightMin(), filter.heightMax(), predicates);
@@ -57,6 +75,12 @@ public final class CatalogSpecifications {
             longRange(builder, root.get("askingPrice"), filter.askingPriceMin(), filter.askingPriceMax(), predicates);
             if (filter.salaryMax() != null) {
                 predicates.add(builder.le(root.get("salaryWeeklyRaw").as(Long.class), filter.salaryMax()));
+            }
+            if (filter.transferListedOnly()) {
+                predicates.add(builder.isTrue(root.get("transferListed")));
+            }
+            if (filter.loanListedOnly()) {
+                predicates.add(builder.isTrue(root.get("listedForLoan")));
             }
             isoDateRange(builder, root.get("contractEndDate"), filter.contractEndDateFrom(),
                     filter.contractEndDateTo(), predicates);

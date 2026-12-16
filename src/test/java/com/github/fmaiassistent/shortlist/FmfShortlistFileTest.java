@@ -11,6 +11,29 @@ class FmfShortlistFileTest {
     private final FmfShortlistFile fmf = new FmfShortlistFile();
 
     @Test
+    void readsShortlistExportedWithTheNewDatabaseVersion() throws IOException {
+        try (var input = getClass().getResourceAsStream("/fm27/shortlist-export-current.fmf")) {
+            assertThat(input).isNotNull();
+            var shortlist = fmf.read(input.readNBytes(4097));
+            assertThat(shortlist.name()).isEqualTo("my_shortlist");
+            assertThat(shortlist.databaseVersion()).isEqualTo(0x00923537L);
+            assertThat(shortlist.playerUniqueIds()).containsExactly(
+                    74059002L, 2000495722L, 2000472211L, 2000475347L, 2000476624L, 2000472222L, 2000494621L);
+        }
+    }
+
+    @Test
+    void readsTheUploadedFiveHundredPlayerShortlist() throws IOException {
+        try (var input = getClass().getResourceAsStream("/fm27/shortlist-500-players.fmf")) {
+            var shortlist = fmf.read(input.readNBytes(4097));
+            assertThat(shortlist.name()).isEqualTo("my_shortlist");
+            assertThat(shortlist.databaseVersion()).isEqualTo(0x0017aaf6L);
+            assertThat(shortlist.playerUniqueIds()).hasSize(500).doesNotHaveDuplicates()
+                    .startsWith(37061236L, 2000174649L, 37073807L, 2000314471L, 2000169050L);
+        }
+    }
+
+    @Test
     void decodesFreshFm27ExportAndWritesItsDatabaseVersion() throws IOException {
         byte[] bytes;
         try (var stream = getClass().getResourceAsStream("/fm27/shortlist-export.fmf")) {

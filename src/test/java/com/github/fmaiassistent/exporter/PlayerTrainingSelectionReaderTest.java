@@ -14,10 +14,12 @@ import static org.assertj.core.api.Assertions.*;
 
 class PlayerTrainingSelectionReaderTest {
     @ParameterizedTest
-    @ValueSource(strings = {NativeModuleProfile.STEAM_26797085_SHA256, NativeModuleProfile.STEAM_27154886_SHA256})
+    @ValueSource(strings = {NativeModuleProfile.STEAM_26797085_SHA256, NativeModuleProfile.STEAM_27154886_SHA256,
+            NativeModuleProfile.STEAM_27314995_SHA256})
     void updatedBuildSelectsTheSameRolesAndAttributesAsTheNativeSelector(String profile) throws Exception {
         var layout = PlayerTrainingSelectionLayout.forModule(profile);
-        String build = NativeModuleProfile.STEAM_27154886_SHA256.equals(profile) ? "27154886" : "26797085";
+        String build = NativeModuleProfile.STEAM_27314995_SHA256.equals(profile) ? "27314995"
+                : NativeModuleProfile.STEAM_27154886_SHA256.equals(profile) ? "27154886" : "26797085";
         try (var input = getClass().getResourceAsStream("/fm27/player-training-selection-" + build + "-oracle.json")) {
             byte[] bytes = input.readNBytes(262_145);
             assertThat(bytes.length).isLessThanOrEqualTo(262_144);
@@ -57,9 +59,11 @@ class PlayerTrainingSelectionReaderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {NativeModuleProfile.STEAM_26797085_SHA256, NativeModuleProfile.STEAM_27154886_SHA256})
+    @ValueSource(strings = {NativeModuleProfile.STEAM_26797085_SHA256, NativeModuleProfile.STEAM_27154886_SHA256,
+            NativeModuleProfile.STEAM_27314995_SHA256})
     void updatedBuildMatchesSixHundredOfflineNativeAbilityCalculations(String profile) throws Exception {
-        String build = NativeModuleProfile.STEAM_27154886_SHA256.equals(profile) ? "27154886" : "26797085";
+        String build = NativeModuleProfile.STEAM_27314995_SHA256.equals(profile) ? "27314995"
+                : NativeModuleProfile.STEAM_27154886_SHA256.equals(profile) ? "27154886" : "26797085";
         try (var input = getClass().getResourceAsStream("/fm27/player-training-selection-" + build + "-oracle.json")) {
             byte[] bytes = input.readNBytes(262_145);
             assertThat(bytes.length).isLessThanOrEqualTo(262_144);
