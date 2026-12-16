@@ -31,7 +31,20 @@ public record ScoutingReportLayout(
                 0x18, 0x20, 8);
     }
 
+    /** Steam build 27314995, verified with native callers, RTTI and live ownership anchors. */
+    public static ScoutingReportLayout steam27314995() {
+        return new ScoutingReportLayout(0x58CAE40, 0x5884560, 0x58D9630, 0x80,
+                0x0C, 0x08, 0xA8, 0x10, 0x30, 0x100, 0x288, 0x380, 0x440,
+                0x2C, 0x26, 0x110, 0x30, 0x3F, 0x40, 0x84,
+                0x27E4360, 0xFB1690, 0xFA0420, 0x1AFF160, 0xFD7900, 0x594740,
+                4, 8, 4, 0, 8, 16,
+                0x154730, 0x388, 0xBD8, 0x138, 0x18, 0x4E7AD88,
+                0x58E1978, 0x2EFE130, 0xF508B0, 0x283BCF0, 0x58, 8, 12, 0x4C, 0x54, 0x58E19B8,
+                0x18, 0x20, 8);
+    }
+
     public static ScoutingReportLayout forModule(String profile) throws IOException {
+        if (NativeModuleProfile.STEAM_27314995_SHA256.equals(profile)) return steam27314995();
         if (NativeModuleProfile.STEAM_27154886_SHA256.equals(profile)) return current();
         if (NativeModuleProfile.FM27_SHA256.equals(profile)) return original();
         throw new IOException("This FM build is not supported for creating scout reports");

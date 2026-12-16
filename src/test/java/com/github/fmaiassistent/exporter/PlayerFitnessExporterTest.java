@@ -232,12 +232,15 @@ class PlayerFitnessExporterTest {
     @org.junit.jupiter.params.provider.ValueSource(strings = {
             com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26620374_SHA256,
             com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256,
-            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256})
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256,
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27314995_SHA256})
     void replaysCurrentBuildCalculatedFitnessFromPassiveRamCapture(String profile,
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
         var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
         byte[] captured;
-        String fixtureFile = com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256.equals(profile)
+        String fixtureFile = com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27314995_SHA256.equals(profile)
+                ? "/fm27/player-fitness-calculated-27314995-captured.json"
+                : com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256.equals(profile)
                 ? "/fm27/player-fitness-calculated-27154886-captured.json"
                 : com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256.equals(profile)
                 ? "/fm27/player-fitness-calculated-26797085-captured.json" : "/fm27/player-fitness-calculated-26620374-captured.json";
@@ -300,7 +303,8 @@ class PlayerFitnessExporterTest {
     @org.junit.jupiter.params.provider.ValueSource(strings = {
             com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26620374_SHA256,
             com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_26797085_SHA256,
-            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256})
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27154886_SHA256,
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27314995_SHA256})
     void currentBuildLayoutsAreAnchoredAndRejectEveryShiftedMember(String profile) throws Exception {
         var layouts = List.of(
                 com.github.fmaiassistent.memory.PlayerMatchLoadLayout.forModule(profile),

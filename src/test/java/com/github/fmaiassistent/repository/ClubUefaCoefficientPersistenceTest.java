@@ -26,18 +26,21 @@ class ClubUefaCoefficientPersistenceTest {
     @Autowired NativeClubRepository nativeClubs;
     @Autowired JdbcTemplate jdbc;
 
-    @Test void canonicalOnlyClubRetainsAllRawBytesAndIsBrowsableWithoutAContextualView() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {ClubUefaCoefficientLayout.MODULE_SHA256,
+            com.github.fmaiassistent.memory.NativeModuleProfile.STEAM_27314995_SHA256})
+    void canonicalOnlyClubRetainsAllRawBytesAndIsBrowsableWithoutAContextualView(String profile) throws Exception {
         var raw=captured();var prefix=ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
-                .putLong(0x7FFFD5260000L+0x4CDA1F8).putInt(0).putInt(630).array();
+                .putLong(0x7FFFD5260000L+com.github.fmaiassistent.memory.ClubIdentityLayout.forModule(profile).clubVtable()).putInt(0).putInt(630).array();
         var club=new NativeClubSnapshot(630,0,"CLUB","Chelsea",0x10000000L,HexFormat.of().formatHex(prefix),raw,1684);
-        writer.saveNativeClubs(new ClubExporter.ExportResult(List.of(),List.of(club),ClubUefaCoefficientLayout.MODULE_SHA256));
+        writer.saveNativeClubs(new ClubExporter.ExportResult(List.of(),List.of(club),profile));
         var service=new ClubDatabaseService(mock(ClubRepository.class),mock(CompetitionRepository.class),
                 mock(CompetitionDatabaseService.class),mock(LoadMetadataRepository.class),writer,nativeClubs,mock(CompetitionNameRepository.class));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM clubs",Long.class)).isZero();
         var saved=nativeClubs.findById(630L).orElseThrow();
         assertThat(saved.getUefaCoefficientHex()).isEqualTo(raw);
         assertThat(saved.getUefaRuleVersion()).isEqualTo(1684);
-        assertThat(saved.getModuleSha256()).isEqualTo(ClubUefaCoefficientLayout.MODULE_SHA256);
+        assertThat(saved.getModuleSha256()).isEqualTo(profile);
         assertThat(service.countCoefficientClubs()).isEqualTo(1);
         assertThat(service.findCoefficientClubs(PageRequest.of(0,10))).hasSize(1);
         assertThat(service.findCoefficientClubs(" CHELSEA ",PageRequest.of(0,10))).hasSize(1);
@@ -49,7 +52,7 @@ class ClubUefaCoefficientPersistenceTest {
         assertThat(service.findClubCoefficients(999L)).isEmpty();
         var incomplete=new NativeClubSnapshot(630,0,"CLUB",null,club.sourceAddress(),club.prefixHex(),raw,null);
         assertThatThrownBy(()->writer.saveNativeClubs(new ClubExporter.ExportResult(List.of(),List.of(incomplete),
-                ClubUefaCoefficientLayout.MODULE_SHA256))).isInstanceOf(IllegalArgumentException.class);
+                profile))).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static String captured()throws Exception {

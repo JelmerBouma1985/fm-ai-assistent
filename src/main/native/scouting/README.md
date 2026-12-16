@@ -19,11 +19,22 @@ execute the shipped image against mocked FM objects and Win32 callbacks.
 The native ABI is selected by exact module SHA-256. Supported profiles are the
 original FM27 `27.0.0+2486695` image
 `bc940e472418fc5c214208d7cf30fecf600f689b6f9d71c11ba19a2df0fe057f`
-and Steam build `27154886`
-`c986c4696bd672d0e78491d51fd5fb141268cfabc5fc13256879e54a1b2d95d4`.
+and Steam builds `27154886`
+`c986c4696bd672d0e78491d51fd5fb141268cfabc5fc13256879e54a1b2d95d4`
+and `27314995`
+`56f41570fc37ef339e31fa95646b5247c1c3d7fe2aea69f701a43d17783eb0e5`.
 `ScoutingReportLayout` owns every supplied FM offset. Its validator rejects
 layout drift before writes. IDs, manager, employer, team, club and game date are
 checked again inside each UI-thread transaction.
+
+The Steam 27314995 addresses are anchored by 17 native call edges, the
+SCOUT_ASSIGNMENT_ENTRY RTTI/destructor, and the destructor's allocation-pool
+references in `src/test/resources/fm27/scouting-27314995-anchors.json`.
+`Steam27314995ScoutingLiveTest` is an opt-in write test: it creates or replaces
+one explicitly selected player's report, replaces it in 20/20 mode, and checks
+report ownership, recruitment enrollment, duplicate counts and scout attribute
+restoration. It requires `fm27.live.scouting=true`, `fm27.live.pid`, and
+`fm27.live.scouting.uid`.
 
 The Steam 27154886 profile is anchored by retained native call instructions,
 SCOUT_ASSIGNMENT_ENTRY RTTI and live ownership/pool checks. Its fixture is

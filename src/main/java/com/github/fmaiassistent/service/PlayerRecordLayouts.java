@@ -40,7 +40,8 @@ public final class PlayerRecordLayouts {
             26577676L, LayoutSet.current(),
             26620374L, LayoutSet.current(),
             26797085L, LayoutSet.current(),
-            27154886L, LayoutSet.current());
+            27154886L, LayoutSet.current(),
+            27314995L, LayoutSet.current());
 
     private PlayerRecordLayouts() {
     }

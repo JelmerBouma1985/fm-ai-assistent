@@ -61,7 +61,8 @@ public final class PlayerSnapshotValidator {
     public static void validateScoutingReportLayout(com.github.fmaiassistent.memory.ScoutingReportLayout layout)
             throws PersonIdentityChangedException {
         if ((!com.github.fmaiassistent.memory.ScoutingReportLayout.current().equals(layout)
-                && !com.github.fmaiassistent.memory.ScoutingReportLayout.original().equals(layout))
+                && !com.github.fmaiassistent.memory.ScoutingReportLayout.original().equals(layout)
+                && !com.github.fmaiassistent.memory.ScoutingReportLayout.steam27314995().equals(layout))
                 || layout.percentRel() + 1 != layout.categoryRel()
                 || layout.extraRel() + Long.BYTES > layout.percentRel()
                 || layout.tagPersonRel() + Long.BYTES != layout.tagStaffRel()

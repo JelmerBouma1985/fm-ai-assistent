@@ -17,21 +17,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class Steam27154886LayoutsTest {
     private static final String PROFILE = NativeModuleProfile.STEAM_27154886_SHA256;
 
-    @Test
-    void scoutingMatchesCapturedNativeCallsAndSelectsTheExactBuild() throws Exception {
-        var current = ScoutingReportLayout.forModule(PROFILE);
-        assertThat(current).isEqualTo(ScoutingReportLayout.current());
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {27154886L, 27314995L})
+    void scoutingMatchesCapturedNativeCallsAndSelectsTheExactBuild(long build) throws Exception {
+        String profile = build == 27314995L ? NativeModuleProfile.STEAM_27314995_SHA256 : PROFILE;
+        var current = ScoutingReportLayout.forModule(profile);
+        assertThat(current).isEqualTo(build == 27314995L ? ScoutingReportLayout.steam27314995() : ScoutingReportLayout.current());
         var original = ScoutingReportLayout.forModule(NativeModuleProfile.FM27_SHA256);
         assertThat(original).isEqualTo(ScoutingReportLayout.original());
         assertThatThrownBy(() -> ScoutingReportLayout.forModule(NativeModuleProfile.STEAM_26797085_SHA256))
                 .isInstanceOf(java.io.IOException.class).hasMessageContaining("not supported");
 
-        try (var input = getClass().getResourceAsStream("/fm27/scouting-27154886-anchors.json")) {
+        try (var input = getClass().getResourceAsStream("/fm27/scouting-" + build + "-anchors.json")) {
             assertThat(input).isNotNull();
             byte[] bytes = input.readNBytes(16_385);
             assertThat(bytes.length).isLessThanOrEqualTo(16_384);
             var fixture = JsonMapper.builder().build().readTree(bytes);
-            assertThat(fixture.path("moduleSha256").asString()).isEqualTo(PROFILE);
+            assertThat(fixture.path("moduleSha256").asString()).isEqualTo(profile);
             assertThat(fixture.path("mapping").size()).isEqualTo(16);
             for (var entry : fixture.path("mapping").properties()) {
                 var accessor = ScoutingReportLayout.class.getMethod(entry.getKey());
@@ -54,6 +56,23 @@ class Steam27154886LayoutsTest {
                 int displacement = ByteBuffer.wrap(instruction).order(ByteOrder.LITTLE_ENDIAN).getInt(1);
                 assertThat(address + instruction.length + displacement).isEqualTo(target);
             }
+            for (var reference : fixture.path("poolReferences")) {
+                long target = ((Number) ScoutingReportLayout.class.getMethod(reference.path("field").asString())
+                        .invoke(current)).longValue();
+                byte[] instruction = HexFormat.of().parseHex(reference.path("bytes").asString());
+                int displacement = ByteBuffer.wrap(instruction).order(ByteOrder.LITTLE_ENDIAN)
+                        .getInt(reference.path("displacementOffset").asInt());
+                assertThat(Long.decode(reference.path("rva").asString()) + instruction.length + displacement)
+                        .isEqualTo(target);
+            }
+            if (build == 27314995L) {
+                var rtti = fixture.path("recruitmentEntryRtti");
+                assertThat(rtti.path("name").asString()).isEqualTo(".?AVSCOUT_ASSIGNMENT_ENTRY@@");
+                long destructor = ByteBuffer.wrap(HexFormat.of().parseHex(rtti.path("destructorPointerHex").asString()))
+                        .order(ByteOrder.LITTLE_ENDIAN).getLong() - Long.decode(rtti.path("imageBase").asString());
+                assertThat(destructor).isEqualTo(current.recruitmentEntryDeleteRva());
+                assertThat(fixture.path("poolReferences")).isNotEmpty();
+            }
         }
     }
 
@@ -62,7 +81,8 @@ class Steam27154886LayoutsTest {
         var components = ScoutingReportLayout.class.getRecordComponents();
         var constructor = ScoutingReportLayout.class.getConstructor(
                 Arrays.stream(components).map(java.lang.reflect.RecordComponent::getType).toArray(Class<?>[]::new));
-        for (var layout : List.of(ScoutingReportLayout.current(), ScoutingReportLayout.original())) {
+        for (var layout : List.of(ScoutingReportLayout.current(), ScoutingReportLayout.original(),
+                ScoutingReportLayout.steam27314995())) {
             PlayerSnapshotValidator.validateScoutingReportLayout(layout);
             for (int changed = 0; changed < components.length; changed++) {
                 Object[] values = new Object[components.length];
@@ -79,31 +99,37 @@ class Steam27154886LayoutsTest {
         }
     }
 
-    @Test
-    void mapsTheIndependentlyCapturedImageAndNativeRoots() throws Exception {
-        try (var input = getClass().getResourceAsStream("/fm27/steam-27154886-identity.json")) {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {27154886L, 27314995L})
+    void mapsTheIndependentlyCapturedImageAndNativeRoots(long build) throws Exception {
+        String profile = build == 27314995L ? NativeModuleProfile.STEAM_27314995_SHA256 : PROFILE;
+        long delta = build == 27314995L ? 0x1000 : 0;
+        try (var input = getClass().getResourceAsStream("/fm27/steam-" + build + "-identity.json")) {
             assertThat(input).isNotNull();
             byte[] bytes = input.readNBytes(16_385);
             assertThat(bytes.length).isLessThanOrEqualTo(16_384);
             var identity = JsonMapper.builder().build().readTree(bytes);
-            assertThat(identity.path("moduleSha256").asString()).isEqualTo(PROFILE);
-            assertThat(identity.path("moduleBytes").asLong()).isEqualTo(401_909_208L);
-            assertThat(identity.path("steamBuild").asLong()).isEqualTo(27154886L);
-            assertThat(NativeModuleProfile.supported(PROFILE)).isTrue();
-            assertThat(NativeModuleProfile.supportedProfiles()).contains(PROFILE);
+            assertThat(identity.path("moduleSha256").asString()).isEqualTo(profile);
+            assertThat(identity.path("moduleBytes").asLong()).isEqualTo(build == 27314995L ? 411_553_240L : 401_909_208L);
+            assertThat(identity.path("steamBuild").asLong()).isEqualTo(build);
+            assertThat(NativeModuleProfile.supported(profile)).isTrue();
+            assertThat(NativeModuleProfile.supportedProfiles()).contains(profile);
             assertThat(identity.path("roots").size()).isEqualTo(65);
             for (var root : identity.path("roots")) {
                 int legacy = Integer.decode(root.path("legacy").asString());
                 int expected = Integer.decode(root.path("rva").asString());
-                assertThat(NativeModuleProfile.mapsRva(PROFILE, legacy)).isTrue();
-                assertThat(NativeModuleProfile.rva(PROFILE, legacy)).isEqualTo(expected);
+                assertThat(NativeModuleProfile.mapsRva(profile, legacy)).isTrue();
+                assertThat(NativeModuleProfile.rva(profile, legacy)).isEqualTo(expected);
             }
         }
-        assertThat(FmOffsets.knownTableRva(PROFILE, FmOffsets.DEFAULT_BUILD)).isEqualTo(0x58D84E0L);
-        assertThat(FmOffsets.currentDateRva(PROFILE, FmOffsets.DEFAULT_BUILD)).isEqualTo(0x5883560L);
-        assertThat(FmOffsets.currentHumanManagerRva(PROFILE, FmOffsets.DEFAULT_BUILD)).hasValue(0x58C9E40L);
-        assertThat(FutureTransferLayout.forModule(PROFILE).managerRoot()).isEqualTo(0x58C9B00);
-        assertThat(ClubUefaCoefficientLayout.forModule(PROFILE).ruleVersionRva()).isEqualTo(0x589882AL);
+        assertThat(FmOffsets.knownTableRva(profile, FmOffsets.DEFAULT_BUILD)).isEqualTo(0x58D84E0L + delta);
+        assertThat(FmOffsets.currentDateRva(profile, FmOffsets.DEFAULT_BUILD)).isEqualTo(0x5883560L + delta);
+        assertThat(FmOffsets.currentHumanManagerRva(profile, FmOffsets.DEFAULT_BUILD)).hasValue(0x58C9E40L + delta);
+        assertThat(NativeModuleProfile.mapsRva(profile, 0x123456)).isFalse();
+        assertThatThrownBy(() -> NativeModuleProfile.rva(profile, 0x123456))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not verified");
+        assertThat(FutureTransferLayout.forModule(profile).managerRoot()).isEqualTo(0x58C9B00 + delta);
+        assertThat(ClubUefaCoefficientLayout.forModule(profile).ruleVersionRva()).isEqualTo(0x589882AL + delta);
     }
 
     @Test
