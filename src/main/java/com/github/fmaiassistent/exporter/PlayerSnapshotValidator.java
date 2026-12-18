@@ -368,7 +368,7 @@ public final class PlayerSnapshotValidator {
             throws IOException {
         for (var contract : contracts) {
             if ("BASIC".equals(contract.kind())
-                    && (contract.coreHex().length() != com.github.fmaiassistent.memory.ContractRecordLayout.current().basic().size() * 2
+                    && (contract.core().hexLength() != com.github.fmaiassistent.memory.ContractRecordLayout.current().basic().size() * 2
                         || contract.agreedCode() != null || !contract.terms().isEmpty())) {
                 throw new IOException("BASIC contract size/representation anchor failed");
             }
@@ -379,7 +379,7 @@ public final class PlayerSnapshotValidator {
                         || contract.teamOwnerUid() > 0xFFFFFFFFL))
                 throw new IOException("Contract TEAM owner kind/UID anchor failed");
             if (contract.ownerUid() != uid || uid <= 0 || contract.slot() < -1 || contract.slot() > 3
-                    || contract.coreHex().length() < 32 || contract.coreHex().length() > 496
+                    || contract.core().hexLength() < 32 || contract.core().hexLength() > 496
                     || contract.terms().size() > 16384
                     || contract.agreedCode() != null && (contract.agreedCode() < 0 || contract.agreedCode() > 255)
                     || contract.threshold() != null && (contract.threshold() < -128 || contract.threshold() > 127)
@@ -389,7 +389,7 @@ public final class PlayerSnapshotValidator {
             // Captured valid conditions include20matches/36played. Never enforce played<=threshold.
             for (var term : contract.terms()) {
                 validateCompetitionReferences(term);
-                if (term.ordinal() < 0 || term.ordinal() >= 2048 || term.rawHex().length() > 64
+                if (term.ordinal() < 0 || term.ordinal() >= 2048 || term.raw().hexLength() > 64
                         || term.referenceUid() != null && (term.referenceUid() <= 0 || term.referenceUid() > 0xFFFFFFFFL
                             || !"AWARD".equals(term.referenceKind()))
                         || term.referenceKind() != null && !"AWARD".equals(term.referenceKind())
@@ -459,7 +459,7 @@ public final class PlayerSnapshotValidator {
                 || snapshot.state() < 0 || snapshot.state() > 255
                 || snapshot.wageRaw() < 0 || snapshot.wageRaw() > 100_000_000
                 || !"FULL".equals(snapshot.contract().kind()) || snapshot.contract().slot() != -1
-                || snapshot.contract().coreHex().length() != 0xC8 * 2
+                || snapshot.contract().core().hexLength() != 0xC8 * 2
                 || snapshot.endDate() != null && (snapshot.endDate().getYear() < 1900
                     || snapshot.endDate().getYear() > 3000)) {
             throw new IOException("Future employment size/offer/value anchor failed");

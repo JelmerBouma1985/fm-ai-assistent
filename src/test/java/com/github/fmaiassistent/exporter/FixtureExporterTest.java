@@ -16,6 +16,8 @@ class FixtureExporterTest {
     @ValueSource(booleans = {false, true})
     void matchBetweenHumanClubsExportsBothPerspectivesEvenIfTheMemoryMapChanges(boolean mapChanges) throws Exception {
         var memory = org.mockito.Mockito.mock(com.github.fmaiassistent.memory.ProcessMemoryReader.class);
+        org.mockito.Mockito.doCallRealMethod().when(memory).readInto(org.mockito.Mockito.anyLong(),
+                org.mockito.Mockito.any(byte[].class), org.mockito.Mockito.anyInt(), org.mockito.Mockito.anyInt());
         long first = 0x20000L, second = 0x21000L, homeClub = 0x30000L, awayClub = 0x31000L;
         org.mockito.Mockito.when(memory.readU64(0x10000L)).thenReturn(first);
         org.mockito.Mockito.when(memory.readU64(0x10008L)).thenReturn(second);
@@ -64,6 +66,8 @@ class FixtureExporterTest {
     @Test
     void unreadableScanRegionDoesNotReturnASuccessfulPartialFixtureResult() throws Exception {
         var memory = org.mockito.Mockito.mock(com.github.fmaiassistent.memory.ProcessMemoryReader.class);
+        org.mockito.Mockito.doCallRealMethod().when(memory).readInto(org.mockito.Mockito.anyLong(),
+                org.mockito.Mockito.any(byte[].class), org.mockito.Mockito.anyInt(), org.mockito.Mockito.anyInt());
         var manager = new com.github.fmaiassistent.managedclub.ManagedClubIdentity(1, 42L, "Manager", 0x20000L, 0x30000L, "Club");
         org.mockito.Mockito.when(memory.readU64(0x10000L)).thenReturn(0x20000L);
         org.mockito.Mockito.when(memory.readU64(0x20030L)).thenReturn(0x30000L);

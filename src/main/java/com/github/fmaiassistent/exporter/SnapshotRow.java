@@ -7,80 +7,159 @@ final class SnapshotRow extends AbstractMap<String, Object> {
     private static final Object ABSENT = new Object();
     private final Schema schema;
     private final Object[] values;
-    private final List<String> order;
-    private Map<String, Object> extra;
+    // First schema.size bytes hold insertion order. Remaining bytes store small attributes.
+    private final byte[] packed;
+    private int size;
+    private int changes;
+    private LinkedHashMap<String, Object> expanded;
 
     static final class Schema {
         private final Map<String, Integer> indices;
+        private final String[] names;
+        private final int objectCount;
+
         Schema(List<String> fields, String... additional) {
-            var indices = new HashMap<String, Integer>();
-            for (String field : java.util.stream.Stream.concat(fields.stream(), Arrays.stream(additional)).toList())
-                indices.computeIfAbsent(Objects.requireNonNull(field), key -> indices.size());
-            this.indices = Collections.unmodifiableMap(indices);
+            this(fields, Set.of(), additional);
+        }
+
+        Schema(List<String> fields, Set<String> attributes, String... additional) {
+            var keys = new LinkedHashSet<>(fields);
+            Collections.addAll(keys, additional);
+            var ordered = new ArrayList<String>(keys.size());
+            for (String key : keys) if (!attributes.contains(key)) ordered.add(key);
+            objectCount = ordered.size();
+            for (String key : keys) if (attributes.contains(key)) ordered.add(key);
+            names = ordered.toArray(String[]::new);
+            indices = new HashMap<>(names.length * 2);
+            for (int i = 0; i < names.length; i++) indices.put(Objects.requireNonNull(names[i]), i);
         }
     }
 
     SnapshotRow(Schema schema) {
         this.schema = schema;
-        values = new Object[schema.indices.size()];
+        values = new Object[schema.objectCount];
         Arrays.fill(values, ABSENT);
-        order = new ArrayList<>(values.length);
+        packed = new byte[schema.names.length + schema.names.length - schema.objectCount];
+        if (schema.names.length > 256) expanded = new LinkedHashMap<>();
     }
 
-    @Override public int size() { return order.size(); }
-    @Override public boolean containsKey(Object key) {
-        Integer index = schema.indices.get(key);
-        return index == null ? extra != null && extra.containsKey(key) : values[index] != ABSENT;
+    @Override public int size() { return expanded == null ? size : expanded.size(); }
+
+    // Attribute codes 0 and 1 distinguish missing and explicit null.
+    private Object valueAt(int index) {
+        if (index < values.length) {
+            Object value = values[index];
+            return value instanceof BinaryField binary ? HexFormat.of().formatHex(binary.bytes()) : value;
+        }
+        int code = Byte.toUnsignedInt(packed[schema.names.length + index - values.length]);
+        return switch (code) {
+            case 0 -> ABSENT;
+            case 1 -> null;
+            default -> code - 2;
+        };
     }
-    @Override public Object get(Object key) {
+
+    private record BinaryField(byte[] bytes) { }
+
+    void putBinary(String key, byte[] bytes, int offset, int length) {
+        Objects.checkFromIndexSize(offset, length, bytes.length);
         Integer index = schema.indices.get(key);
-        Object value = index == null ? extra == null ? null : extra.get(key) : values[index];
+        if (expanded != null || index == null || index >= values.length) {
+            put(key, HexFormat.of().formatHex(bytes, offset, offset + length));
+        } else {
+            put(key, new BinaryField(Arrays.copyOfRange(bytes, offset, offset + length)));
+        }
+    }
+
+    @Override public boolean containsKey(Object key) {
+        if (expanded != null) return expanded.containsKey(key);
+        Integer index = schema.indices.get(key);
+        return index != null && valueAt(index) != ABSENT;
+    }
+
+    @Override public Object get(Object key) {
+        if (expanded != null) return expanded.get(key);
+        Integer index = schema.indices.get(key);
+        Object value = index == null ? ABSENT : valueAt(index);
         return value == ABSENT ? null : value;
     }
+
+    private String keyAt(int position) {
+        return schema.names[Byte.toUnsignedInt(packed[position])];
+    }
+
     @Override public Object put(String key, Object value) {
+        if (expanded != null) return expanded.put(key, value);
         Integer index = schema.indices.get(key);
-        if (index == null) {
-            if (extra == null) extra = new HashMap<>();
-            if (!extra.containsKey(key)) order.add(key);
-            return extra.put(key, value);
+        if (index == null || (index >= values.length && value != null
+                && !(value instanceof Integer number && number >= 0 && number <= 253))) {
+            // Preserve full Map behavior for extensions and out-of-range values.
+            expanded = new LinkedHashMap<>();
+            for (int i = 0; i < size; i++) {
+                int slot = Byte.toUnsignedInt(packed[i]);
+                expanded.put(schema.names[slot], valueAt(slot));
+            }
+            Arrays.fill(values, ABSENT);
+            changes++;
+            return expanded.put(key, value);
         }
-        Object previous = values[index];
-        if (previous == ABSENT) order.add(key);
-        values[index] = value;
+        Object previous = valueAt(index);
+        if (previous == ABSENT) {
+            packed[size++] = index.byteValue();
+            changes++;
+        }
+        if (index < values.length) values[index] = value;
+        else packed[schema.names.length + index - values.length] = value == null ? 1 : (byte) ((int) value + 2);
         return previous == ABSENT ? null : previous;
     }
+
     @Override public Object remove(Object key) {
-        if (!containsKey(key)) return null;
-        Object previous = get(key);
-        removeValue(key);
-        order.remove(key);
+        if (expanded != null) return expanded.remove(key);
+        Integer index = schema.indices.get(key);
+        if (index == null) return null;
+        Object previous = valueAt(index);
+        if (previous == ABSENT) return null;
+        int position = 0;
+        while (packed[position] != index.byteValue()) position++;
+        size--;
+        System.arraycopy(packed, position + 1, packed, position, size - position);
+        if (index < values.length) values[index] = ABSENT;
+        else packed[schema.names.length + index - values.length] = 0;
+        changes++;
         return previous;
     }
-    private void removeValue(Object key) {
-        Integer index = schema.indices.get(key);
-        if (index == null) extra.remove(key); else values[index] = ABSENT;
-    }
+
     @Override public void clear() {
+        if (expanded != null) expanded.clear();
         Arrays.fill(values, ABSENT);
-        order.clear();
-        if (extra != null) extra.clear();
+        Arrays.fill(packed, (byte) 0);
+        size = 0;
+        changes++;
     }
+
     @Override public Set<Entry<String, Object>> entrySet() {
         return new AbstractSet<>() {
             @Override public int size() { return SnapshotRow.this.size(); }
             @Override public void clear() { SnapshotRow.this.clear(); }
             @Override public Iterator<Entry<String, Object>> iterator() {
-                var keys = order.iterator();
+                if (expanded != null) return expanded.entrySet().iterator();
                 return new Iterator<>() {
-                    private String current;
-                    @Override public boolean hasNext() { return keys.hasNext(); }
+                    private int expected = changes;
+                    private int cursor;
+                    private boolean removable;
+                    @Override public boolean hasNext() { return cursor < size; }
                     @Override public Entry<String, Object> next() {
-                        current = keys.next();
-                        return new RowEntry(current);
+                        if (changes != expected) throw new ConcurrentModificationException();
+                        if (!hasNext()) throw new NoSuchElementException();
+                        removable = true;
+                        return new RowEntry(keyAt(cursor++));
                     }
                     @Override public void remove() {
-                        keys.remove();
-                        removeValue(current);
+                        if (!removable) throw new IllegalStateException();
+                        if (changes != expected) throw new ConcurrentModificationException();
+                        SnapshotRow.this.remove(keyAt(--cursor));
+                        expected = changes;
+                        removable = false;
                     }
                 };
             }

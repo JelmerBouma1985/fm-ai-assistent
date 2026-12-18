@@ -33,11 +33,12 @@ public final class NonPlayingProfileExporter {
             NonPlayingProfileLayout layout)throws IOException {
         PlayerSnapshotValidator.validateNonPlayingProfileLayout(layout);
         var pending=new ArrayList<Pending>();
+        var validatedProfiles = new java.util.HashSet<String>();
         for(var row:rows) {
             if(Thread.currentThread().isInterrupted())throw new IOException("Management profile capture interrupted");
             String profile=String.valueOf(row.get("_contract_profile"));
             if(!NativeModuleProfile.supported(profile))continue;
-            if(!layout.equals(NonPlayingProfileLayout.forModule(profile)))
+            if (validatedProfiles.add(profile) && !layout.equals(NonPlayingProfileLayout.forModule(profile)))
                 throw new IOException("Management profile layout does not match its source binary");
             Object address=row.containsKey("record")?row.get("record"):row.get("record_address");
             final long person;
@@ -69,8 +70,12 @@ public final class NonPlayingProfileExporter {
                 throw new IOException("Management profile changed during snapshot capture");
         }
         for(var p:pending) {
-            p.row().put("non_playing_profile_hex",HexFormat.of().formatHex(
-                    p.raw(),layout.profileOffset(),layout.profileOffset()+layout.profileBytes()));
+            if (p.row() instanceof SnapshotRow compact) {
+                compact.putBinary("non_playing_profile_hex", p.raw(), layout.profileOffset(), layout.profileBytes());
+            } else {
+                p.row().put("non_playing_profile_hex", HexFormat.of().formatHex(
+                        p.raw(), layout.profileOffset(), layout.profileOffset() + layout.profileBytes()));
+            }
             p.row().put("non_playing_profile_sha256",p.row().get("_contract_profile"));
         }
     }

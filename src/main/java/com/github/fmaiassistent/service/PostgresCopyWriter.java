@@ -47,7 +47,10 @@ final class PostgresCopyWriter {
             else if (value instanceof Integer number) { output.writeInt(4); output.writeInt(number); }
             else if (value instanceof Long number) { output.writeInt(8); output.writeLong(number); }
             else if (value instanceof Boolean flag) { output.writeInt(1); output.writeBoolean(flag); }
-            else if (value instanceof String text) {
+            else if (value instanceof java.time.LocalDate date) {
+                output.writeInt(4);
+                output.writeInt(Math.toIntExact(date.toEpochDay() - java.time.LocalDate.of(2000, 1, 1).toEpochDay()));
+            } else if (value instanceof String text) {
                 byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
                 output.writeInt(bytes.length); output.write(bytes);
             } else throw new IllegalArgumentException("Unsupported snapshot COPY type: " + value.getClass().getName());

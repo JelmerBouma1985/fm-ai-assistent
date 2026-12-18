@@ -96,11 +96,12 @@ public class FixtureExporter {
         LocalDate earliest = gameDate == null ? LocalDate.of(2024, 1, 1) : gameDate.minusYears(2);
         LocalDate latest = gameDate == null ? LocalDate.of(2100, 12, 31) : gameDate.plusYears(2);
         Map<FixtureKey, Map<String, Object>> fixtures = new HashMap<>();
+        byte[] scanBuffer = new byte[SCAN_CHUNK_BYTES];
         for (MemoryRegion region : reader.maps()) {
             if (!region.readable() || !region.writable()) {
                 continue;
             }
-            scanRange(reader, region.start(), region.end(), managedTeams, teams, earliest, latest, fixtures, true);
+            scanRange(reader, region.start(), region.end(), managedTeams, teams, earliest, latest, fixtures, scanBuffer, true);
         }
 
         List<Map<String, Object>> rows = new ArrayList<>(fixtures.values());
@@ -142,15 +143,14 @@ public class FixtureExporter {
             LocalDate earliest,
             LocalDate latest,
             Map<FixtureKey, Map<String, Object>> fixtures,
-            boolean refreshOnReadFailure) throws IOException {
+            byte[] bytes, boolean refreshOnReadFailure) throws IOException {
         long[] managedAddresses = managedTeams.keySet().stream().mapToLong(Long::longValue).toArray();
         long cursor = start;
         while (end - cursor >= MATCH_RECORD_BYTES) {
             if (Thread.currentThread().isInterrupted()) throw new IOException("Fixture extraction interrupted");
             int length = (int) Math.min(SCAN_CHUNK_BYTES, end - cursor);
-            byte[] bytes;
             try {
-                bytes = reader.readBytes(cursor, length);
+                reader.readInto(cursor, bytes, 0, length);
             } catch (IOException failure) {
                 if (!refreshOnReadFailure || Thread.currentThread().isInterrupted()) {
                     throw new IOException("Could not read fixture memory region at 0x" + Long.toHexString(cursor), failure);
@@ -159,12 +159,12 @@ public class FixtureExporter {
                 for (MemoryRegion current : reader.maps()) {
                     if (current.readable() && current.writable() && current.end() > cursor && current.start() < end) {
                         scanRange(reader, Math.max(cursor, current.start()), Math.min(end, current.end()),
-                                managedTeams, teams, earliest, latest, fixtures, false);
+                                managedTeams, teams, earliest, latest, fixtures, bytes, false);
                     }
                 }
                 return;
             }
-            ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            ByteBuffer buffer = ByteBuffer.wrap(bytes, 0, length).order(ByteOrder.LITTLE_ENDIAN);
             int aligned = (int) ((Long.BYTES - (cursor & (Long.BYTES - 1))) & (Long.BYTES - 1));
             for (int offset = aligned; offset + MATCH_RECORD_BYTES <= length; offset += Long.BYTES) {
                 long firstTeamAddress = buffer.getLong(offset);

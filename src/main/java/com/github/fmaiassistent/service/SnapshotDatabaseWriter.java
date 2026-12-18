@@ -7,6 +7,9 @@ import com.github.fmaiassistent.domain.entity.PlayerEntity;
 import com.github.fmaiassistent.domain.entity.StaffEntity;
 import com.github.fmaiassistent.domain.entity.LoadMetadataEntity;
 import com.github.fmaiassistent.exporter.ClubExporter;
+import com.github.fmaiassistent.exporter.ContractStream;
+import com.github.fmaiassistent.domain.ContractSnapshot;
+import com.github.fmaiassistent.domain.FutureTransferSnapshot;
 import com.github.fmaiassistent.exporter.CompetitionExporter;
 import com.github.fmaiassistent.exporter.FixtureExporter;
 import com.github.fmaiassistent.exporter.PlayerExporter;
@@ -172,14 +175,18 @@ public class SnapshotDatabaseWriter {
     }
 
     public void savePlayers(PlayerExporter.ExportResult result, Map<Long, Long> clubIds) {
+        savePlayers(result, clubIds, false);
+    }
+
+    void savePlayers(PlayerExporter.ExportResult result, Map<Long, Long> clubIds, boolean staged) {
         List<IdentifiedRow> rows = identified(result.rows());
         batchInsert("PLAYERS", PLAYER_COLUMNS, List.of("CLUB_ID", "PLAYING_CLUB_ID"), rows, Map.of(
                 "CLUB_ID", row -> referencedId(row, "_club_address", clubIds),
                 "PLAYING_CLUB_ID", row -> referencedId(row, "_playing_club_address", clubIds)));
-        saveContracts(rows, false);
+        saveContracts(rows, false, staged);
     }
 
-    private void saveContracts(List<IdentifiedRow> owners, boolean staffOwner) {
+    private void saveContracts(List<IdentifiedRow> owners, boolean staffOwner, boolean staged) {
         boolean hasContracts = false;
         var awardNames=new LinkedHashMap<Long,Object[]>();
         var competitionNames=new LinkedHashMap<Long,Object[]>();
@@ -262,34 +269,88 @@ public class SnapshotDatabaseWriter {
         if(!competitionNames.isEmpty())contractBatch(nativeInsert("competition_name_records", "unique_id,record_index,source_address,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name")+" ON CONFLICT (unique_id) DO NOTHING",new ArrayList<>(competitionNames.values()));
         if(!awardNames.isEmpty())contractBatch(nativeInsert("award_name_records", "unique_id,record_index,prefix_hex,module_sha256,name_hex,short_name_hex,name,short_name")+" ON CONFLICT (unique_id) DO NOTHING",
                 new ArrayList<>(awardNames.values()));
-        if (hasContracts) writeContractBatches(owners, staffOwner);
+        if (hasContracts && !staged) writeContractBatches(owners, staffOwner);
+    }
+
+    private static final String CONTRACT_COLUMNS = "id,player_id,staff_id,kind,slot,owner_uid,team_uid,agreed_code,base_fee,total_fee,fee_kind,match_threshold,matches_played,"
+                + "competition_index,competition_uid,condition_kind,internal_competition,context_1,context_2,flags_a0,flags_a8,core_hex,auxiliary_hex,module_sha256,team_owner_kind,team_owner_uid,"
+                + "source,offer_index,future_transfer_date,future_end_date,future_wage_raw,future_record_hex,future_record_state,future_end_uses_game_date";
+    private static final String TERM_COLUMNS = "contract_id,term_group,ordinal,raw_hex,value_raw,condition_raw,code_raw,reference_kind,reference_uid,subject_competition_uid,condition_competition_uid";
+
+    private static Object[] contractValues(long id, long ownerId, boolean staffOwner, Object profile,
+                                           ContractSnapshot c, FutureTransferSnapshot future) {
+        var employment = future == null ? null : future.employment();
+        return new Object[]{id, staffOwner ? null : ownerId, staffOwner ? ownerId : null,
+                c.kind(), future==null?c.slot():null, c.ownerUid(), c.teamUid(),
+                c.agreedCode(), c.baseFee(), c.totalFee(), c.feeKind(), c.threshold(), c.played(),
+                c.competitionIndex(), c.competitionUid(), c.conditionKind(), c.internalCompetition(),
+                c.context1(), c.context2(), c.flagsA0(), c.flagsA8(), c.coreHex(), c.auxiliaryHex(),
+                profile, c.teamOwnerKind(), c.teamOwnerUid(),
+                future==null?"PERSON_LINK":"FUTURE_EMPLOYMENT",employment==null?null:employment.offerIndex(),
+                future==null?null:future.transferDate(),employment==null?null:employment.endDate(),
+                employment==null?null:employment.wageRaw(),employment==null?null:employment.recordHex(),
+                employment==null?null:employment.state(),employment==null?null:employment.endDateUsesGameDateFlag()};
+    }
+
+    private static Object[] termValues(long id, ContractSnapshot.Term term) {
+        var refs = term.competitionReferences();
+        return new Object[]{id, term.group(), term.ordinal(), term.rawHex(),
+                term.valueRaw(), term.conditionRaw(), term.codeRaw(), term.referenceKind(), term.referenceUid(),
+                refs==null?null:refs.subjectUid(),refs==null?null:refs.conditionUid()};
+    }
+
+    /** Temporary tables belong to the same transaction as the final snapshot swap. */
+    void stageContracts(List<ContractStream.Entry> batch, long firstId) {
+        if (firstId == 1) {
+            jdbc.execute("CREATE TEMP TABLE pending_contracts ON COMMIT DROP AS SELECT "
+                    + CONTRACT_COLUMNS + " FROM player_contracts WITH NO DATA");
+            jdbc.execute("CREATE TEMP TABLE pending_terms ON COMMIT DROP AS SELECT "
+                    + TERM_COLUMNS + " FROM contract_terms WITH NO DATA");
+        }
+        copyBatch("pending_contracts", CONTRACT_COLUMNS, fields -> {
+            long id = firstId;
+            for (var entry : batch) {
+                fields.row();
+                for (Object value : contractValues(id++, entry.ownerId(), entry.staff(), entry.profile(),
+                        entry.contract(), entry.transfer())) fields.value(value);
+            }
+        });
+        copyBatch("pending_terms", TERM_COLUMNS, fields -> {
+            long id = firstId;
+            for (var entry : batch) {
+                for (var term : entry.contract().terms()) {
+                    fields.row();
+                    for (Object value : termValues(id, term)) fields.value(value);
+                }
+                id++;
+            }
+        });
+    }
+
+    private void copyBatch(String table, String columns, PostgresCopyWriter.Rows rows) {
+        String sql = "COPY pg_temp." + table + " (" + columns + ") FROM STDIN (FORMAT binary)";
+        Boolean copied = jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Boolean>) connection ->
+                PostgresCopyWriter.copy(connection, sql, columns.split(",").length, rows));
+        if (!Boolean.TRUE.equals(copied)) throw new IllegalStateException("PostgreSQL staging unavailable");
+    }
+
+    void publishContracts(long expected) {
+        int inserted = jdbc.update("INSERT INTO player_contracts (" + CONTRACT_COLUMNS
+                + ") SELECT * FROM pg_temp.pending_contracts");
+        if (inserted != expected) throw new IllegalStateException("Incomplete contract staging");
+        jdbc.update("INSERT INTO contract_terms (" + TERM_COLUMNS + ") SELECT * FROM pg_temp.pending_terms");
     }
 
     /** Parameters are bounded to one batch; all validation above still completes before writing. */
     private void writeContractBatches(List<IdentifiedRow> owners, boolean staffOwner) {
-        String contractSql = "INSERT INTO player_contracts "
-                + "(id,player_id,staff_id,kind,slot,owner_uid,team_uid,agreed_code,base_fee,total_fee,fee_kind,match_threshold,matches_played,"
-                + "competition_index,competition_uid,condition_kind,internal_competition,context_1,context_2,flags_a0,flags_a8,core_hex,auxiliary_hex,module_sha256,team_owner_kind,team_owner_uid,"
-                + "source,offer_index,future_transfer_date,future_end_date,future_wage_raw,future_record_hex,future_record_state,future_end_uses_game_date) "
-                + "VALUES ("+String.join(",",java.util.Collections.nCopies(34,"?"))+")";
-        String termSql = "INSERT INTO contract_terms "
-                + "(contract_id,term_group,ordinal,raw_hex,value_raw,condition_raw,code_raw,reference_kind,reference_uid,subject_competition_uid,condition_competition_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?)";
+        String contractSql = nativeInsert("player_contracts", CONTRACT_COLUMNS);
+        String termSql = nativeInsert("contract_terms", TERM_COLUMNS);
         long firstId = jdbc.queryForObject("SELECT COALESCE(MAX(id),0) FROM player_contracts", Long.class);
         long id = firstId;
         var batch = new ArrayList<Object[]>(BATCH_SIZE);
         for (var person : owners) for (var entry : contractEntries(person)) {
-            var c = entry.contract(); var future = entry.future();
-            var employment = future == null ? null : future.employment();
-            batch.add(new Object[]{++id, staffOwner ? null : person.id(), staffOwner ? person.id() : null,
-                    c.kind(), future==null?c.slot():null, c.ownerUid(), c.teamUid(),
-                    c.agreedCode(), c.baseFee(), c.totalFee(), c.feeKind(), c.threshold(), c.played(),
-                    c.competitionIndex(), c.competitionUid(), c.conditionKind(), c.internalCompetition(),
-                    c.context1(), c.context2(), c.flagsA0(), c.flagsA8(), c.coreHex(), c.auxiliaryHex(),
-                    person.values().get("_contract_profile"), c.teamOwnerKind(), c.teamOwnerUid(),
-                    future==null?"PERSON_LINK":"FUTURE_EMPLOYMENT",employment==null?null:employment.offerIndex(),
-                    future==null?null:future.transferDate(),employment==null?null:employment.endDate(),
-                    employment==null?null:employment.wageRaw(),employment==null?null:employment.recordHex(),
-                    employment==null?null:employment.state(),employment==null?null:employment.endDateUsesGameDateFlag()});
+            batch.add(contractValues(++id, person.id(), staffOwner, person.values().get("_contract_profile"),
+                    entry.contract(), entry.future()));
             flushFullBatch(contractSql, batch);
         }
         if (!batch.isEmpty()) contractBatch(contractSql, batch);
@@ -299,10 +360,7 @@ public class SnapshotDatabaseWriter {
         for (var person : owners) for (var entry : contractEntries(person)) {
             id++;
             for (var term : entry.contract().terms()) {
-                var refs = term.competitionReferences();
-                batch.add(new Object[]{id, term.group(), term.ordinal(), term.rawHex(),
-                        term.valueRaw(), term.conditionRaw(), term.codeRaw(), term.referenceKind(), term.referenceUid(),
-                        refs==null?null:refs.subjectUid(),refs==null?null:refs.conditionUid()});
+                batch.add(termValues(id, term));
                 flushFullBatch(termSql, batch);
             }
         }
@@ -368,10 +426,14 @@ public class SnapshotDatabaseWriter {
     }
 
     public void saveStaff(StaffExporter.ExportResult result, Map<Long, Long> clubIds) {
+        saveStaff(result, clubIds, false);
+    }
+
+    void saveStaff(StaffExporter.ExportResult result, Map<Long, Long> clubIds, boolean staged) {
         List<IdentifiedRow> rows = identified(result.rows());
         batchInsert("STAFF", STAFF_COLUMNS, List.of("CLUB_ID"), rows,
                 Map.of("CLUB_ID", row -> referencedId(row, "_club_address", clubIds)));
-        saveContracts(rows, true);
+        saveContracts(rows, true, staged);
     }
 
     public void saveFixtures(FixtureExporter.ExportResult result, Map<Long, Long> clubIds) {
@@ -481,12 +543,14 @@ public class SnapshotDatabaseWriter {
     }
 
     private static List<IdentifiedRow> identified(List<Map<String, Object>> rows) {
-        List<IdentifiedRow> identified = new ArrayList<>(rows.size());
-        long id = 1;
-        for (Map<String, Object> row : rows) {
-            identified.add(new IdentifiedRow(id++, row));
-        }
-        return identified;
+        var source = rows instanceof java.util.RandomAccess ? rows : new ArrayList<>(rows);
+        return new java.util.AbstractList<>() {
+            @Override public IdentifiedRow get(int index) {
+                return new IdentifiedRow(index + 1L, source.get(index));
+            }
+
+            @Override public int size() { return source.size(); }
+        };
     }
 
     private static void putAddress(Map<Long, Long> idsByAddress, IdentifiedRow row, String field) {

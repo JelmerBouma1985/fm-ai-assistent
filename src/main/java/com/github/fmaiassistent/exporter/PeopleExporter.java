@@ -44,8 +44,6 @@ public class PeopleExporter {
     static final long SCAN_TIMEOUT_SECONDS = 90;
 
     private static final Logger log = LoggerFactory.getLogger(PeopleExporter.class);
-    private static final Comparator<Map<String, Object>> PLAYER_NAME_ORDER =
-            Comparator.comparing(row -> String.valueOf(row.get("name")).toLowerCase());
     private static final Comparator<Map<String, Object>> STAFF_NAME_ORDER =
             Comparator.comparing(row -> String.valueOf(row.get("name")), String.CASE_INSENSITIVE_ORDER);
 
@@ -93,22 +91,27 @@ public class PeopleExporter {
     }
 
     public ExportResult exportAllPeople(int pid, int build, Long gamePluginBase) throws IOException {
-        return export(pid, build, gamePluginBase, ExportMode.COMBINED, null);
+        return export(pid, build, gamePluginBase, ExportMode.COMBINED, null, null);
+    }
+
+    /** Snapshot-only path. The caller drains contracts concurrently on its own transaction. */
+    public ExportResult exportForSnapshot(int pid, int build, Long gamePluginBase, ContractStream stream) throws IOException {
+        return export(pid, build, gamePluginBase, ExportMode.COMBINED, null, stream);
     }
 
     public PlayerExporter.ExportResult exportAllPlayers(int pid, int build, Long gamePluginBase) throws IOException {
-        return export(pid, build, gamePluginBase, ExportMode.PLAYERS, null).players();
+        return export(pid, build, gamePluginBase, ExportMode.PLAYERS, null, null).players();
     }
 
     public StaffExporter.ExportResult exportAllStaff(int pid, int build, Long gamePluginBase) throws IOException {
-        return export(pid, build, gamePluginBase, ExportMode.STAFF, null).staff();
+        return export(pid, build, gamePluginBase, ExportMode.STAFF, null, null).staff();
     }
 
     ExportResult exportAllPeople(int pid, int build, Long gamePluginBase, int workers) throws IOException {
         if (workers < 1) {
             throw new IllegalArgumentException("workers must be positive");
         }
-        return export(pid, build, gamePluginBase, ExportMode.COMBINED, workers);
+        return export(pid, build, gamePluginBase, ExportMode.COMBINED, workers, null);
     }
 
     private ExportResult export(
@@ -116,7 +119,7 @@ public class PeopleExporter {
             int build,
             Long gamePluginBase,
             ExportMode mode,
-            Integer forcedWorkers) throws IOException {
+            Integer forcedWorkers, ContractStream stream) throws IOException {
         long started = System.nanoTime();
         int processors = Math.max(1, availableProcessors.getAsInt());
         try (ProcessMemoryReader coordinator = readers.open(pid)) {
@@ -133,14 +136,23 @@ public class PeopleExporter {
             StaffNativeLayout staffNative = mode.includesStaff() ? staffNativeLayout(coordinator, gamePluginBase) : null;
             ScanResult scan = scanPointerTable(pid, pointerTable, mode, workers, gameDate, staffNative);
             List<Map<String, Object>> contractOwners = new ArrayList<>(scan.playerRows().size() + scan.staffRows().size());
-            contractOwners.addAll(scan.playerRows());
-            contractOwners.addAll(scan.staffRows());
-            var warnings = new ArrayList<>(captureOptionalData(coordinator, gamePluginBase, contractOwners));
+            // Assign final one-based database IDs before staging. Keep duplicate staff under
+            // the same identity and registry checks even though only one row will be saved.
+            var playerRows = orderedPlayers(scan.playerRows());
+            var staffRows = finishStaff(scan.staffRows(), gameDate);
+            contractOwners.addAll(playerRows);
+            contractOwners.addAll(staffRows);
+            if (staffRows.size() != scan.staffRows().size()) {
+                var retained = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Map<String, Object>, Boolean>());
+                retained.addAll(staffRows);
+                for (var row : scan.staffRows()) if (!retained.contains(row)) contractOwners.add(row);
+            }
+            var warnings = new ArrayList<>(captureOptionalData(coordinator, gamePluginBase, contractOwners,
+                    stream, playerRows.size(), staffRows.size()));
             if (staffNative != null && staffNative.warning() != null) warnings.add(staffNative.warning());
             PlayerFitnessExporter.capture(coordinator, gamePluginBase, scan.playerRows(), gameDate, readers, processors);
             verifyPeopleTable(coordinator, build, gamePluginBase, bounds, pointerTable);
-            List<Map<String, Object>> playerRows = finishPlayers(scan.playerRows(), gameDate);
-            List<Map<String, Object>> staffRows = finishStaff(scan.staffRows(), gameDate);
+            PlayerExporter.applyGameDate(playerRows, gameDate);
             String gameDateValue = gameDate == null ? "" : gameDate.toString();
             long elapsedMillis = elapsedMillis(started);
             Diagnostics diagnostics = scan.diagnostics();
@@ -178,22 +190,21 @@ public class PeopleExporter {
 
     /** Extra native data may be absent; the identity of its core owners must remain stable. */
     static List<String> captureOptionalData(ProcessMemoryReader reader, Long base, List<Map<String, Object>> rows) throws IOException {
+        return captureOptionalData(reader, base, rows, null, 0, 0);
+    }
+
+    private static List<String> captureOptionalData(ProcessMemoryReader reader, Long base, List<Map<String, Object>> rows,
+            ContractStream stream, int players, int staff) throws IOException {
         var warnings = new ArrayList<String>();
-        var guards = new ArrayList<PersonGuard>();
-        if (reader.platform().supportsGameMemory()) for (var row : rows) {
-            long person = Long.decode(String.valueOf(row.get(row.containsKey("record") ? "record" : "record_address")));
-            Object rawIndex = row.get(row.containsKey("index") ? "index" : "staff_index");
-            if (!(rawIndex instanceof Number index) || !(row.get("unique_id") instanceof Number uid))
-                throw new PlayerSnapshotValidator.PersonIdentityChangedException("Optional capture owner identity is absent");
-            byte[] prefix = reader.readBytes(person, PersonIdentityLayout.current().prefixBytes());
-            if (PlayerSnapshotValidator.validatePersonIdentity(index.intValue(), prefix, PersonIdentityLayout.current()) != uid.longValue())
-                throw new PlayerSnapshotValidator.PersonIdentityChangedException("Optional capture owner identity changed");
-            guards.add(new PersonGuard(person, prefix));
-        }
+        var guards = reader.platform().supportsGameMemory()
+                ? new PersonIdentityGuards(reader, rows, "Optional capture owner") : null;
         boolean contracts = optionalCapture("Detailed contracts and future transfers", rows,
                 List.of("_contracts", "_future_contracts", "_award_names", "_contract_competition_names",
                         "transfer_agreed", "future_transfer_club", "future_transfer_date", "future_transfer_contract_end_date"),
-                () -> ContractExporter.capture(reader, base, rows), warnings);
+                () -> {
+                    if (stream == null) ContractExporter.capture(reader, base, rows);
+                    else ContractExporter.capture(reader, base, rows, stream, players, staff);
+                }, warnings);
         if (!contracts) for (var row : rows) row.put("_future_transfer_profile", "UNAVAILABLE");
         if (contracts) {
             optionalCapture("Award names", rows, List.of("_award_names"),
@@ -203,8 +214,7 @@ public class PeopleExporter {
         }
         optionalCapture("Management and staff profiles", rows, List.of("non_playing_profile_hex", "non_playing_profile_sha256"),
                 () -> NonPlayingProfileExporter.capture(reader, base, rows), warnings);
-        for (var guard : guards) if (!Arrays.equals(guard.prefix(), reader.readBytes(guard.person(), guard.prefix().length)))
-            throw new PlayerSnapshotValidator.PersonIdentityChangedException("Optional capture owner identity changed during extraction");
+        if (guards != null) guards.verify(reader, "Optional capture owner identity changed during extraction");
         return List.copyOf(warnings);
     }
 
@@ -225,7 +235,6 @@ public class PeopleExporter {
         }
     }
 
-    private record PersonGuard(long person, byte[] prefix) { }
     @FunctionalInterface private interface OptionalCapture { void run() throws IOException; }
 
     static void verifyPeopleTable(ProcessMemoryReader reader, int build, Long base, FmOffsets.Bounds bounds, byte[] pointers) throws IOException {
@@ -443,10 +452,22 @@ public class PeopleExporter {
     static List<Map<String, Object>> finishPlayers(
             List<Map<String, Object>> rawRows,
             LocalDate gameDate) {
-        List<Map<String, Object>> rows = new ArrayList<>(rawRows);
-        rows.sort(Comparator.comparingInt(row -> ((Number) row.get("index")).intValue()));
+        var rows = orderedPlayers(rawRows);
         PlayerExporter.applyGameDate(rows, gameDate);
-        rows.sort(PLAYER_NAME_ORDER);
+        return rows;
+    }
+
+    private static List<Map<String, Object>> orderedPlayers(List<Map<String, Object>> rawRows) {
+        // A comparison sort used to lowercase both names on every comparison.
+        record NamedPlayer(String key, int index, Map<String, Object> row) { }
+        var players = new ArrayList<NamedPlayer>(rawRows.size());
+        for (var row : rawRows) {
+            players.add(new NamedPlayer(String.valueOf(row.get("name")).toLowerCase(),
+                    ((Number) row.get("index")).intValue(), row));
+        }
+        players.sort(Comparator.comparing(NamedPlayer::key).thenComparingInt(NamedPlayer::index));
+        List<Map<String, Object>> rows = new ArrayList<>(players.size());
+        for (var player : players) rows.add(player.row());
         return rows;
     }
 

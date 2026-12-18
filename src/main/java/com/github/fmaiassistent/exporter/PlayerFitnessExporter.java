@@ -12,9 +12,6 @@ final class PlayerFitnessExporter {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(PlayerFitnessExporter.class);
     private static final List<String> CALCULATED_FIELDS = List.of(
             "match_load", "training_load", "injury_susceptibility", "overall_risk");
-    private static final List<String> INPUT_FIELDS = List.of("record", "condition", "sharpness", "fatigue");
-    private static final SnapshotRow.Schema FITNESS_SCHEMA = new SnapshotRow.Schema(INPUT_FIELDS,
-            CALCULATED_FIELDS.toArray(String[]::new));
     private static final int MAX_WORKERS = 4;
     private static final int MIN_PARALLEL_ROWS = 4096;
     private static final int MAX_PAGES_PER_WORKER = 8192;
@@ -38,18 +35,7 @@ final class PlayerFitnessExporter {
             discardCalculatedFields(rows, unavailable);
             return;
         }
-        var identity = com.github.fmaiassistent.memory.PersonIdentityLayout.current();
-        var identities = new java.util.ArrayList<byte[]>(rows.size());
-        for (var row : rows) {
-            if (Thread.currentThread().isInterrupted()) throw new IOException("Fitness capture interrupted");
-            long person = Long.decode(String.valueOf(row.get("record")));
-            if (!(row.get("index") instanceof Number index) || !(row.get("unique_id") instanceof Number uid))
-                throw new PlayerSnapshotValidator.PersonIdentityChangedException("Player fitness identity is absent");
-            byte[] prefix = reader.readBytes(person, identity.prefixBytes());
-            if (PlayerSnapshotValidator.validatePersonIdentity(index.intValue(), prefix, identity) != uid.longValue())
-                throw new PlayerSnapshotValidator.PersonIdentityChangedException("Player fitness identity changed before capture");
-            identities.add(prefix);
-        }
+        var identities = new PersonIdentityGuards(reader, rows, "Player fitness");
         try {
             String profile = com.github.fmaiassistent.linux.FmOffsets.moduleProfile(reader, resolvedBase);
             if (!com.github.fmaiassistent.memory.NativeModuleProfile.supportsFitness(profile)) {
@@ -69,11 +55,7 @@ final class PlayerFitnessExporter {
             discardCalculatedFields(rows, unavailable);
         }
         // Even after an optional calculation failure, reject a mixed or changed snapshot.
-        for (int i = 0; i < rows.size(); i++) {
-            long person = Long.decode(String.valueOf(rows.get(i).get("record")));
-            if (!java.util.Arrays.equals(identities.get(i), reader.readBytes(person, identity.prefixBytes())))
-                throw new PlayerSnapshotValidator.PersonIdentityChangedException("Player fitness identity changed during capture");
-        }
+        identities.verify(reader, "Player fitness identity changed during capture");
         if (gameDate != null && !new com.github.fmaiassistent.linux.GameDateFinder()
                 .find(reader, 0, com.github.fmaiassistent.linux.FmOffsets.DEFAULT_BUILD, resolvedBase)
                 .filter(gameDate::equals).isPresent())
@@ -89,12 +71,15 @@ final class PlayerFitnessExporter {
     private static void captureRows(ProcessMemoryReader reader, long moduleBase,
             List<Map<String, Object>> rows, LocalDate gameDate, String profile) throws IOException {
         var failures = new HashMap<String, Integer>();
-        captureRows(reader, moduleBase, rows, gameDate, profile, failures);
+        var results = new FitnessResults(rows.size());
+        captureRows(reader, moduleBase, rows, gameDate, profile, failures, results, 0);
+        results.publish(rows);
         reportFailures(failures);
     }
 
     private static void captureRows(ProcessMemoryReader reader, long moduleBase,
-            List<Map<String, Object>> rows, LocalDate gameDate, String profile, Map<String, Integer> failures) throws IOException {
+            List<Map<String, Object>> rows, LocalDate gameDate, String profile, Map<String, Integer> failures,
+            FitnessResults results, int start) throws IOException {
         var categoriesLayout = com.github.fmaiassistent.memory.PlayerInjuryRiskLayout.TrainingCategories.forModule(profile);
         var matchLoads = new PlayerMatchLoadReader(com.github.fmaiassistent.memory.PlayerMatchLoadLayout.forModule(profile));
         var trainingLoads = new PlayerTrainingLoadReader(
@@ -106,8 +91,9 @@ final class PlayerFitnessExporter {
                 com.github.fmaiassistent.memory.PlayerTrainingSelectionLayout.forModule(profile), profile);
         var medicalStaff = new PlayerMedicalStaffReader(com.github.fmaiassistent.memory.PlayerMedicalStaffLayout.forModule(profile));
         var displacements = new HashMap<Long, Integer>();
-        for (var row : rows) for (String field : CALCULATED_FIELDS) row.put(field, null);
+        int next = start;
         for (var row : rows) {
+            int index = next++;
             if (Thread.currentThread().isInterrupted()) throw new IOException("Fitness capture interrupted");
             long person = Long.decode(String.valueOf(row.get("record")));
             Long playerAddress = optionalCalculation("player context", failures, () -> {
@@ -126,10 +112,10 @@ final class PlayerFitnessExporter {
             long player = playerAddress;
             var load = optionalCalculation("match_load", failures,
                     () -> matchLoads.read(reader, player, moduleBase, gameDate));
-            row.put("match_load", load == null ? null : load.label());
+            results.match[index] = load == null ? null : load.label();
             var training = optionalCalculation("training_load", failures,
                     () -> trainingLoads.read(reader, player, moduleBase, gameDate));
-            row.put("training_load", training == null ? null : training.label());
+            results.training[index] = training == null ? null : training.label();
             if (gameDate == null || !(row.get("condition") instanceof Number condition)
                     || !(row.get("sharpness") instanceof Number sharpness)
                     || !(row.get("fatigue") instanceof Number fatigue)) continue;
@@ -144,7 +130,7 @@ final class PlayerFitnessExporter {
                 }
                 return susceptibility.label();
             });
-            row.put("injury_susceptibility", susceptibilityLabel);
+            results.susceptibility[index] = susceptibilityLabel;
             if (load == null) continue;
             var overallLabel = optionalCalculation("overall_risk", failures, () -> {
                 Float multiplier = trainingLoads.teamRiskMultiplier(reader, player, moduleBase);
@@ -166,7 +152,7 @@ final class PlayerFitnessExporter {
                 }
                 return overall == null ? null : overall.label();
             });
-            row.put("overall_risk", overallLabel);
+            results.risk[index] = overallLabel;
         }
     }
 
@@ -178,13 +164,8 @@ final class PlayerFitnessExporter {
             List<Map<String, Object>> rows, LocalDate gameDate, String profile, int requestedWorkers) throws IOException {
         int workers = Math.min(Math.min(MAX_WORKERS, Math.max(1, requestedWorkers)), rows.size());
         if (workers == 0) return;
-        var staged = new java.util.ArrayList<Map<String, Object>>(rows.size());
-        for (var row : rows) {
-            if (Thread.currentThread().isInterrupted()) throw new IOException("Fitness capture interrupted");
-            Map<String, Object> pending = new SnapshotRow(FITNESS_SCHEMA);
-            for (String field : INPUT_FIELDS) pending.put(field, row.get(field));
-            staged.add(pending);
-        }
+        if (Thread.currentThread().isInterrupted()) throw new IOException("Fitness capture interrupted");
+        var staged = new FitnessResults(rows.size());
         var failures = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
         var pool = java.util.concurrent.Executors.newFixedThreadPool(workers,
                 Thread.ofPlatform().daemon(true).name("fm-fitness-", 0).factory());
@@ -192,18 +173,18 @@ final class PlayerFitnessExporter {
         try {
             int chunk = (rows.size() + workers - 1) / workers;
             for (int first = 0; first < rows.size(); first += chunk) {
-                var part = staged.subList(first, Math.min(rows.size(), first + chunk));
+                int start = first;
+                var part = rows.subList(first, Math.min(rows.size(), first + chunk));
                 tasks.add(pool.submit(() -> {
                     try (var nativeReader = readers.open(pid);
                          var cached = new com.github.fmaiassistent.memory.PagedSnapshotMemoryReader(nativeReader, MAX_PAGES_PER_WORKER)) {
-                        captureRows(cached, moduleBase, part, gameDate, profile, failures);
+                        captureRows(cached, moduleBase, part, gameDate, profile, failures, staged, start);
                     }
                     return null;
                 }));
             }
             for (var task : tasks) task.get();
-            for (int i = 0; i < rows.size(); i++) for (String field : CALCULATED_FIELDS)
-                rows.get(i).put(field, staged.get(i).get(field));
+            staged.publish(rows);
             reportFailures(failures);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -222,6 +203,24 @@ final class PlayerFitnessExporter {
                     log.warn("Fitness workers are still stopping; their private results will not be published");
             } catch (InterruptedException stopped) { interrupted = true; }
             finally { if (interrupted) Thread.currentThread().interrupt(); }
+        }
+    }
+
+    /** Workers own disjoint ranges. Only the coordinator writes to the actual rows. */
+    private record FitnessResults(String[] match, String[] training, String[] susceptibility, String[] risk) {
+        FitnessResults(int size) {
+            this(new String[size], new String[size], new String[size], new String[size]);
+        }
+
+        void publish(List<Map<String, Object>> rows) {
+            int i = 0;
+            for (var row : rows) {
+                row.put("match_load", match[i]);
+                row.put("training_load", training[i]);
+                row.put("injury_susceptibility", susceptibility[i]);
+                row.put("overall_risk", risk[i]);
+                i++;
+            }
         }
     }
 

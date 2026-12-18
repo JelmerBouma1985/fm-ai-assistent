@@ -5,6 +5,20 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
 
 class SnapshotRowTest {
+    @Test void packedAttributesPreserveUnsignedIndicesAndFallbackValues() {
+        var fields = java.util.stream.IntStream.range(0, 140).mapToObj(i -> "f" + i).toList();
+        var row = new SnapshotRow(new SnapshotRow.Schema(fields, Set.of("f0", "f1", "f2")));
+        row.put("f139", 1000);
+        row.put("f0", 0);
+        row.put("f1", 253);
+        row.put("f2", null);
+        assertThat(row.keySet()).containsExactly("f139", "f0", "f1", "f2");
+        assertThat(row.remove("f1")).isEqualTo(253);
+        assertThat(row).doesNotContainKey("f1").containsEntry("f0", 0).containsEntry("f2", null);
+        row.put("f1", 255);
+        assertThat(row.values()).containsExactly(1000, 0, null, 255);
+    }
+
     @Test void matchesLinkedHashMapForOrderedNullableAndDynamicFields() {
         var row = new SnapshotRow(new SnapshotRow.Schema(List.of("a", "b", "c")));
         var expected = new LinkedHashMap<String, Object>();

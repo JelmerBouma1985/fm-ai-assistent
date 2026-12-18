@@ -40,6 +40,35 @@ class PagedSnapshotMemoryReaderTest {
         }
     }
 
+    @Test void reusesOnlyEvictedPagesAndNeverCachesFailedReads() throws Exception {
+        var memory = new Memory() {
+            final java.util.Set<byte[]> buffers = new java.util.HashSet<>();
+            @Override public void readInto(long address, byte[] target, int offset, int length) throws IOException {
+                calls++;
+                if (length == 4096) buffers.add(target);
+                java.util.Arrays.fill(target, offset, offset + length, (byte) (address / 4096));
+                if (sparse && length == 4096) throw new IOException("Short read");
+            }
+        };
+        try (var snapshot = new PagedSnapshotMemoryReader(memory, 2)) {
+            assertThat(snapshot.readU8(4096)).isEqualTo(1);
+            assertThat(snapshot.readU8(8192)).isEqualTo(2);
+            assertThat(snapshot.readU8(4096)).isEqualTo(1);
+            memory.sparse = true;
+            assertThat(snapshot.readU8(12288)).isEqualTo(3);
+            memory.sparse = false;
+            assertThat(snapshot.readU8(8192)).isEqualTo(2);
+            assertThat(snapshot.readU8(4096)).isEqualTo(1);
+            assertThat(memory.calls).isEqualTo(4);
+            for (int i = 3; i <= 20; i++) {
+                assertThat(snapshot.readU8(i * 4096L)).isEqualTo(i);
+                assertThat(snapshot.readU8(4096)).isEqualTo(1);
+            }
+            assertThat(memory.buffers).hasSize(3);
+            assertThat(memory.calls).isEqualTo(22);
+        }
+    }
+
     private static class Memory implements ProcessMemoryReader {
         int calls; boolean sparse,closed;
         public int pid(){return 1;}

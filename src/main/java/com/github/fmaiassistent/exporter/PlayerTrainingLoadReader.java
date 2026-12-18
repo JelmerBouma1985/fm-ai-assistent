@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -14,6 +15,7 @@ import java.util.Set;
 public final class PlayerTrainingLoadReader {
     private static final int MAX_ITEMS = 4096;
     private final PlayerTrainingLoadLayout layout;
+    private ScheduleIndex schedules;
     private final com.github.fmaiassistent.memory.PlayerInjuryRiskLayout.TrainingCategories trainingCategories;
     public PlayerTrainingLoadReader() { this(PlayerTrainingLoadLayout.current()); }
     PlayerTrainingLoadReader(PlayerTrainingLoadLayout layout) {
@@ -640,17 +642,25 @@ public final class PlayerTrainingLoadReader {
         return 0;
     }
 
-    private long cachedSchedule(ProcessMemoryReader r, long manager, long team, LocalDate date) throws IOException {
+    long cachedSchedule(ProcessMemoryReader r, long manager, long team, LocalDate date) throws IOException {
         if (team == 0) return 0;
         var s = layout.schedule();
         LocalDate monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         long key = (r.readU32(team + layout.team().uid()) << 32) | ((long) monday.getYear() << 17)
                 | ((long) monday.getDayOfYear() << 8);
         long count = r.readU64(manager + layout.manager().cacheCount());
-        if (count > MAX_ITEMS * 16L) throw new IOException("Player training cache range anchor failed");
+        if (count < 0 || count > MAX_ITEMS * 16L) throw new IOException("Player training cache range anchor failed");
         if (count == 0) return 0;
         long head = r.readU64(manager + layout.manager().cacheHead());
-        long node = r.readU64(head + s.cacheNext());
+        long first = r.readU64(head + s.cacheNext());
+        if (r instanceof com.github.fmaiassistent.memory.PagedSnapshotMemoryReader) {
+            if (schedules == null || schedules.reader != r || schedules.head != head
+                    || schedules.first != first || schedules.count != count) {
+                schedules = new ScheduleIndex(r, head, first, count);
+            }
+            return schedules.lookup(key);
+        }
+        long node = first;
         Set<Long> visited = new HashSet<>();
         while (node != head) {
             if (!visited.add(node) || visited.size() > count) throw new IOException("Player training cache cycle");
@@ -658,6 +668,42 @@ public final class PlayerTrainingLoadReader {
             node = r.readU64(node + s.cacheNext());
         }
         return 0;
+    }
+
+    /** One per worker and snapshot. Stop at the first match, even if a later link is unreadable. */
+    private final class ScheduleIndex {
+        private final ProcessMemoryReader reader;
+        private final long head;
+        private final long first;
+        private final long count;
+        private final HashMap<Long, Long> nodes = new HashMap<>();
+        private final Set<Long> visited = new HashSet<>();
+        private long previous;
+
+        ScheduleIndex(ProcessMemoryReader reader, long head, long first, long count) {
+            this.reader = reader;
+            this.head = head;
+            this.first = first;
+            this.count = count;
+            previous = head;
+        }
+
+        long lookup(long key) throws IOException {
+            var schedule = layout.schedule();
+            Long known = nodes.get(key);
+            if (known != null) return reader.readU64(known + schedule.cacheValue());
+            while (true) {
+                long node = reader.readU64(previous + schedule.cacheNext());
+                if (node == head) return 0;
+                if (visited.size() >= count || visited.contains(node)) throw new IOException("Player training cache cycle");
+                if (Thread.currentThread().isInterrupted()) throw new IOException("Training schedule lookup interrupted");
+                long nodeKey = reader.readU64(node + schedule.cacheKey());
+                nodes.putIfAbsent(nodeKey, node);
+                visited.add(node);
+                previous = node;
+                if (nodeKey == key) return reader.readU64(node + schedule.cacheValue());
+            }
+        }
     }
 
     private long findTree(ProcessMemoryReader r, long address, long key) throws IOException {

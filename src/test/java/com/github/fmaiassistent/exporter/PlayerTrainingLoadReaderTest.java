@@ -264,6 +264,35 @@ class PlayerTrainingLoadReaderTest {
         assertThat(reader.teamRiskMultiplier(memory,memory.player,memory.module)).isEqualTo(1f);
     }
 
+    @Test void snapshotScheduleIndexPreservesFirstMatchAndRejectsCyclesWithoutLosingEarlierMatches() throws Exception {
+        var reader = new PlayerTrainingLoadReader();
+        var memory = new CapturedMemory(0);
+        var layout = PlayerTrainingLoadLayout.current();
+        var schedule = layout.schedule();
+        long manager = 0x100000, team = 0x200000, head = 0x300000, first = 0x400000, second = 0x500000;
+        long key = (17L << 32) | ((long) DATE.getYear() << 17) | ((long) DATE.getDayOfYear() << 8);
+        memory.put(manager + layout.manager().cacheCount(), 3, 8);
+        memory.put(manager + layout.manager().cacheHead(), head, 8);
+        memory.put(team + layout.team().uid(), 17, 4);
+        memory.put(head + schedule.cacheNext(), first, 8);
+        memory.put(first + schedule.cacheKey(), key, 8);
+        memory.put(first + schedule.cacheValue(), 81, 8);
+        memory.put(first + schedule.cacheNext(), second, 8);
+        memory.put(second + schedule.cacheKey(), key, 8);
+        memory.put(second + schedule.cacheValue(), 82, 8);
+        memory.put(second + schedule.cacheNext(), first, 8);
+        try (var pages = new com.github.fmaiassistent.memory.PagedSnapshotMemoryReader(memory, 4)) {
+            assertThat(reader.cachedSchedule(pages, manager, team, DATE)).isEqualTo(81);
+            assertThatThrownBy(() -> reader.cachedSchedule(pages, manager, team, DATE.plusWeeks(1)))
+                    .isInstanceOf(IOException.class).hasMessageContaining("cycle");
+            assertThat(reader.cachedSchedule(pages, manager, team, DATE)).isEqualTo(81);
+        }
+        memory.put(first + schedule.cacheKey(), key + 1, 8);
+        try (var pages = new com.github.fmaiassistent.memory.PagedSnapshotMemoryReader(memory, 4)) {
+            assertThat(reader.cachedSchedule(pages, manager, team, DATE)).isEqualTo(82);
+        }
+    }
+
     private static Object replace(Object record, String name, Object replacement) throws Exception {
         var components = record.getClass().getRecordComponents();
         var types = new Class<?>[components.length];

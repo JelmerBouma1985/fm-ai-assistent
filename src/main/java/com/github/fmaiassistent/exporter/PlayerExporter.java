@@ -29,6 +29,17 @@ public class PlayerExporter {
     private static final int DUTY_MAX_RECORDS_BYTES = 512;
 
     private final PlayerRecordLayout recordLayout;
+    private LocalDate lastGameDate;
+    private String lastGameDateText = "";
+
+    // Each scan worker owns its decoder.
+    private String formatGameDate(LocalDate gameDate) {
+        if (!java.util.Objects.equals(lastGameDate, gameDate)) {
+            lastGameDate = gameDate;
+            lastGameDateText = gameDate == null ? "" : gameDate.toString();
+        }
+        return lastGameDateText;
+    }
     private final com.github.fmaiassistent.memory.PlayerTraitsLayout traitsLayout;
     private final com.github.fmaiassistent.memory.PlayerFitnessLayout fitnessLayout;
     private final ReadWindow playerWindow;
@@ -61,6 +72,8 @@ public class PlayerExporter {
 
     public static final List<String> FIELD_NAMES = buildFieldNames();
     private static final SnapshotRow.Schema ROW_SCHEMA = new SnapshotRow.Schema(FIELD_NAMES,
+            java.util.stream.Stream.of(POSITION_FIELDS, VISIBLE_FIELDS, HIDDEN_DIRECT_FIELDS)
+                    .flatMap(List::stream).map(FieldDef::name).collect(java.util.stream.Collectors.toSet()),
             "_club_address", "_playing_club_address", "_injury_status", "_contracts", "_future_contracts",
             "_contract_profile", "_future_transfer_profile", "_award_names", "_contract_competition_names");
 
@@ -233,7 +246,7 @@ public class PlayerExporter {
         row.put("salary_weekly_raw", salary.weeklyRaw());
         row.put("date_of_birth", dob == null ? "" : dob.toString());
         row.put("age", dob == null || gameDate == null ? "" : ageOn(dob, gameDate));
-        row.put("age_as_of", gameDate == null ? "" : gameDate.toString());
+        row.put("age_as_of", formatGameDate(gameDate));
         row.put("height_cm", reader.readU8(record + layout.relative(recordLayout.direct().heightCmRel())));
 
         for (FieldDef field : POSITION_FIELDS) {
@@ -614,15 +627,17 @@ public class PlayerExporter {
     }
 
     static void applyGameDate(List<Map<String, Object>> rows, LocalDate gameDate) {
+        String asOf = gameDate == null ? "" : gameDate.toString();
         for (Map<String, Object> row : rows) {
             String dobValue = String.valueOf(row.getOrDefault("date_of_birth", ""));
             if (gameDate == null || dobValue.isBlank()) {
                 row.put("age", "");
                 row.put("age_as_of", "");
-            } else {
+            } else if (!(row instanceof SnapshotRow && row.get("age") instanceof Integer
+                    && asOf.equals(row.get("age_as_of")))) {
                 try {
                     row.put("age", ageOn(LocalDate.parse(dobValue), gameDate));
-                    row.put("age_as_of", gameDate.toString());
+                    row.put("age_as_of", asOf);
                 } catch (DateTimeException ex) {
                     row.put("age", "");
                     row.put("age_as_of", "");

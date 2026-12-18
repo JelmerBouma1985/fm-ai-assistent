@@ -53,6 +53,11 @@ public final class ContractExporter {
 
     /** Called once for player and staff rows before publication; unsupported profiles remain explicitly absent. */
     static void capture(ProcessMemoryReader reader, Long base, List<Map<String, Object>> rows) throws IOException {
+        capture(reader, base, rows, null, 0, 0);
+    }
+
+    static void capture(ProcessMemoryReader reader, Long base, List<Map<String, Object>> rows,
+            ContractStream stream, int players, int staff) throws IOException {
         String status = "UNSUPPORTED_PLATFORM_OR_MODULE";
         if (reader.platform().supportsGameMemory()) {
             long moduleBase = base == null ? com.github.fmaiassistent.linux.FmOffsets.findGamePluginBase(reader) : base;
@@ -66,7 +71,8 @@ public final class ContractExporter {
                 for (var row : rows) row.put("_contract_profile", profile.orElseThrow());
                 ContractExporter exporter = new ContractExporter(reader, moduleBase,
                         ContractRecordLayout.forModule(profile.orElseThrow()), profile.orElseThrow());
-                exporter.captureRows(rows);
+                if (stream == null) exporter.captureRows(rows);
+                else exporter.captureRows(rows, stream, players, staff);
                 return;
             }
             status = "UNSUPPORTED_BINARY_HASH";
@@ -193,6 +199,10 @@ public final class ContractExporter {
 
     /** Stages the whole capture until all registry metadata has passed its final reread. */
     void captureRows(List<Map<String,Object>> rows) throws IOException {
+        captureRows(rows, null, 0, 0);
+    }
+
+    private void captureRows(List<Map<String,Object>> rows, ContractStream stream, int players, int staff) throws IOException {
         registries.clear(); competitionIdentityGuards.clear(); capturedBytes=0;
         captureBudget=CaptureBudget.forOwners(rows.size());
         try {
@@ -209,8 +219,21 @@ public final class ContractExporter {
                     throw new IOException("Contract capture requires a PERSON record address", invalid);
                 }
                 long uid=((Number)row.get("unique_id")).longValue();
-                staged.add(readPerson(person,uid));
-                stagedFuture.add(futureExporter.read(person,uid));
+                var active = readPerson(person, uid);
+                var future = futureExporter.read(person, uid);
+                int position = staged.size();
+                if (stream != null && position < players + staff) {
+                    boolean isStaff = position >= players;
+                    long ownerId = (isStaff ? position - players : position) + 1L;
+                    for (var contract : active)
+                        stream.add(new ContractStream.Entry(ownerId, isStaff, profile, contract, null));
+                    for (var transfer : future.contracts())
+                        stream.add(new ContractStream.Entry(ownerId, isStaff, profile, transfer.employment().contract(), transfer));
+                    // Name resolution only needs contracts that reference awards or competitions.
+                    if (!active.isEmpty()) active = active.stream().filter(ContractExporter::needsNames).toList();
+                }
+                staged.add(active);
+                stagedFuture.add(future);
             }
             futureExporter.verify();
             verifyRegistries();
@@ -228,7 +251,15 @@ public final class ContractExporter {
                     row.put("future_transfer_contract_end_date",first==null||first.employment().endDate()==null?"":first.employment().endDate().toString());
                 }
             }
+            if (stream != null) stream.finish();
         } finally { registries.clear(); competitionIdentityGuards.clear(); }
+    }
+
+    private static boolean needsNames(ContractSnapshot contract) {
+        for (var term : contract.terms()) {
+            if (term.referenceUid() != null || term.competitionReferences() != null) return true;
+        }
+        return false;
     }
 
     private List<ContractSnapshot> readPerson(long person, long expectedUid) throws IOException {
@@ -282,7 +313,8 @@ public final class ContractExporter {
         Long teamUid = null, compUid = null, flagsA0 = null, flagsA8 = null, totalFee = null;
         Integer agreed = null, fee = null, threshold = null, played = null, comp = null;
         Integer condition = null, internal = null, context1 = null, context2 = null;
-        String feeKind = null, auxiliaryHex = null;
+        String feeKind = null;
+        ContractSnapshot.Payload auxiliary = null;
         String teamOwnerKind = null; Long teamOwnerUid = null;
         if (isFull || isLoan || isBClub || isBasic) {
             long team = b.getLong(links.team());
@@ -320,7 +352,7 @@ public final class ContractExporter {
             long shared = b.getLong(loan.shared());
             if (shared != 0) {
                 byte[] h = bytes(shared, loan.sharedSize());
-                auxiliaryHex = HexFormat.of().formatHex(h);
+                auxiliary = ContractSnapshot.Payload.copyOf(h, 0, h.length);
                 for (var v : layout.sharedVectors()) vector(h, v.offset(), v.stride(), v.name(), terms);
                 unchanged(shared, h);
             }
@@ -337,7 +369,7 @@ public final class ContractExporter {
         unchanged(address, core);
         return new ContractSnapshot(isFull ? "FULL" : isLoan ? "LOAN" : isBClub ? layout.bClub().kind() : isBasic ? layout.basic().kind() : "UNSUPPORTED_" + Long.toHexString(vtable - base),
                 slot, uid, teamUid, agreed, fee, totalFee, feeKind, threshold, played, comp, compUid,
-                condition, internal, context1, context2, flagsA0, flagsA8, HexFormat.of().formatHex(core), auxiliaryHex, terms,
+                condition, internal, context1, context2, flagsA0, flagsA8, ContractSnapshot.Payload.copyOf(core, 0, core.length), auxiliary, terms,
                 teamOwnerKind, teamOwnerUid);
     }
 
@@ -395,16 +427,17 @@ public final class ContractExporter {
                     unchanged(target, prefix);
                 }
             }
-            String rawHex=HexFormat.of().formatHex(data, at, at + stride);
+            var raw = ContractSnapshot.Payload.copyOf(data, at, stride);
             ContractSnapshot.CompetitionReferences competitionReferences=null;
             if(group.equals("FULL_80")) {
                 var bonusLayout=com.github.fmaiassistent.memory.CompetitionBonusLayout.current();
+                String rawHex = raw.hex();
                 PlayerSnapshotValidator.validateCompetitionBonus(rawHex,bonusLayout);
                 var bonus=bonusLayout.decode(rawHex);
                 competitionReferences=new ContractSnapshot.CompetitionReferences(
                         competitionUid(bonus.subjectCompetitionIndex()),competitionUid(bonus.conditionCompetitionIndex()));
             }
-            terms.add(new ContractSnapshot.Term(group, i, rawHex, value, condition, code,
+            terms.add(new ContractSnapshot.Term(group, i, raw, value, condition, code,
                     referenceKind, referenceUid,competitionReferences));
         }
         if (count > 0) unchanged(a, data);

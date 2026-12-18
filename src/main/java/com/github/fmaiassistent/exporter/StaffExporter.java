@@ -22,6 +22,8 @@ public class StaffExporter {
             .mapToInt(StaffAttributeDefinitions.StaffAttribute::offset).max().orElseThrow() + 1;
     public static final List<String> FIELD_NAMES = buildFieldNames();
     private static final SnapshotRow.Schema ROW_SCHEMA = new SnapshotRow.Schema(FIELD_NAMES,
+            StaffAttributeDefinitions.ALL.stream().map(StaffAttributeDefinitions.StaffAttribute::key)
+                    .collect(java.util.stream.Collectors.toSet()),
             "_club_address", "_contracts", "_future_contracts", "_contract_profile", "_future_transfer_profile",
             "_award_names", "_contract_competition_names");
 
@@ -187,6 +189,7 @@ public class StaffExporter {
     }
 
     static void applyAges(List<Map<String, Object>> rows, LocalDate gameDate) {
+        String asOf = gameDate == null ? "" : gameDate.toString();
         for (Map<String, Object> row : rows) {
             String dob = String.valueOf(row.get("date_of_birth"));
             if (gameDate == null || dob.isBlank()) {
@@ -199,7 +202,7 @@ public class StaffExporter {
                         || gameDate.getMonthValue() == birthDate.getMonthValue()
                         && gameDate.getDayOfMonth() < birthDate.getDayOfMonth()) age--;
                 row.put("age", age);
-                row.put("age_as_of", gameDate.toString());
+                row.put("age_as_of", asOf);
             } catch (DateTimeException ignored) {
             }
         }

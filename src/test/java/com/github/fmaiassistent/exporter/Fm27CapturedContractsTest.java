@@ -66,8 +66,32 @@ public class Fm27CapturedContractsTest {
             if(i==1)assertThat(contracts.getFirst().teamOwnerUid()).isEqualTo(784L);
         }
         var full=exporter(fixtures.get(0),ContractRecordLayout.current()).read(fixtures.get(0).path("person").asLong(),386);
+        var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+        var json = mapper.writeValueAsString(full.getFirst());
+        assertThat(json).contains("\"coreHex\"", "\"rawHex\"", "\"auxiliaryHex\"");
+        assertThat(mapper.readValue(json, com.github.fmaiassistent.domain.ContractSnapshot.class))
+                .isEqualTo(full.getFirst());
         assertThat(full.getFirst().terms()).hasSize(7);
         assertThat(full.getFirst().terms()).anyMatch(t->t.competitionReferences()!=null);
+    }
+
+    @Test void streamedContractsStayUnpublishedUntilFinalVerification() throws Exception {
+        var fixture = fixtures().get(0);
+        var contract = exporter(fixture, ContractRecordLayout.current())
+                .read(fixture.path("person").asLong(), 386).getFirst();
+        var stream = new ContractStream();
+        var entry = new ContractStream.Entry(1, false,
+                com.github.fmaiassistent.memory.NativeModuleProfile.FM27_SHA256, contract, null);
+        for (int i = 0; i < 2048; i++) stream.add(entry);
+        assertThat(stream.hasBatches()).isTrue();
+        int staged = stream.poll().size();
+        assertThat(stream.ready()).isFalse();
+        assertThat(stream.playerCount()).isZero();
+        stream.finish();
+        while (stream.hasBatches()) staged += stream.poll().size();
+        assertThat(staged).isEqualTo(2048);
+        assertThat(stream.ready()).isTrue();
+        assertThat(stream.playerCount()).isEqualTo(2048);
     }
 
     @Test void actualSeparateFutureContractRetainsItsWageEndAndOfferIdentity() throws Exception {

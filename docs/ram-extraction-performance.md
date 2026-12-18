@@ -10,6 +10,36 @@ The extraction optimizations use the existing native readers and export interfac
 
 The payload and cache changes run on Windows and Linux, including Wine/Proton. Linux continues to use its `/proc` reader. Fresh person identity, registry and game-date checks remain outside payload buffering. Cancellation and existing optional-data warnings remain enforced. Atomic database replacement guarantees remain unchanged.
 
+## Linux small-save streaming comparison, 2026-12-18
+
+On the same FM27 save under Proton, Java 25 with a 6 GiB heap refreshed 37,441 people slots, including 4,770 players and 4,805 staff. The capture included 8,473 contracts and 18,138 terms. Both modes used the same optimized code and disposable PostgreSQL database. After one warm-up per mode, four paired runs reversed the order twice. Timing covered `loadAll` through commit.
+
+| Contract loading | Full refresh times (seconds) | Median |
+| --- | --- | ---: |
+| JDBC batches | 5.583, 5.534, 5.418, 5.448 | 5.491 s |
+| Streaming | 5.231, 5.323, 5.253, 5.042 | 5.242 s |
+
+Streaming reduced median refresh time by 249 ms (4.5%) on this save. Row counts and fingerprints matched for all seven main tables across all ten imports. Game date, warning text and contract counts also matched.
+
+## Linux large-save refresh, 2026-12-18
+
+Compared commit `2d7e43d` with the optimized implementation on the same loaded FM27 save under Proton. Each run used a fresh Java 25 process, compact headers, a 6 GiB heap limit, Flight Recorder and a disposable embedded PostgreSQL database. The timer covered `loadAll` through commit. Heap samples were taken every 25 ms and exclude native memory, PostgreSQL and FM.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Parallel RAM extraction including any concurrent staging | 77.0 s | 14.5 s |
+| Snapshot replacement through commit | 20.9 s | 13.1 s |
+| Full refresh including validation | 98.5 s | 28.3 s |
+| Peak sampled JVM heap | 1,710 MiB | 631 MiB |
+
+These figures compare one full run of each version. Save size, available CPU, disk activity and garbage collection affect timings and heap peaks. Row counts and order-independent PostgreSQL row fingerprints matched for 82,651 players, 45,626 staff, 36,275 clubs, 6,643 competitions, 39 fixtures, 96,913 contracts and 220,979 terms. Both captures had empty optional-data warnings.
+
+A separate run with `-Xms512m -Xmx4g -XX:+UseG1GC -XX:+UseStringDeduplication` and compact headers took 28.9 s and peaked at 799 MiB with matching fingerprints. That run overlapped automated tests. It verifies this save fits the smaller heap, with no clear benefit from changing the launcher defaults.
+
+- Compact rows store insertion order and common attributes in bytes. Out-of-range values and extra keys retain ordinary map semantics. Captured contract and staff profile bytes become hex at existing text boundaries.
+- Fixture scans reuse one buffer. Fitness workers reuse evicted pages, build a lazy first-match index of training schedules and stage four output columns until all workers succeed. Source identity checks still compare complete prefixes.
+- A bounded queue overlaps contract capture with [transactional staging](embedded-postgresql.md#snapshot-replacement). The reader keeps player and staff rows, name references and future offers available through validation. Full refresh memory still scales with save size.
+
 ## Measurements on Windows, 2026-11-21
 
 Read-only diagnostics against the same loaded save and game date, using Java 25. The running application's database was not refreshed or replaced.

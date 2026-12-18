@@ -2,6 +2,7 @@ package com.github.fmaiassistent.service;
 
 import com.github.fmaiassistent.config.JCacheConfiguration;
 import com.github.fmaiassistent.exporter.ClubExporter;
+import com.github.fmaiassistent.exporter.ContractStream;
 import com.github.fmaiassistent.exporter.CompetitionExporter;
 import com.github.fmaiassistent.exporter.FixtureExporter;
 import com.github.fmaiassistent.exporter.PeopleExporter;
@@ -103,8 +104,10 @@ public class DatabaseLoadAllService {
                 warningPrefix.updateAndGet(previous -> previous == null ? warning : previous + " | " + warning);
             });
             reportPhase("Reading FM27 memory");
+            ContractStream stream = image.peopleSlots() >= Long.getLong("fmaiassistent.contracts.streamingThreshold", 0L)
+                    && TransactionSynchronizationManager.isActualTransactionActive() ? new ContractStream() : null;
             RamSnapshot ram = com.github.fmaiassistent.memory.FmMemoryAccess.exclusive(
-                    () -> readRamInParallel(resolvedPid, build, gamePluginBase,
+                    () -> readRamInParallel(resolvedPid, build, gamePluginBase, stream,
                             com.github.fmaiassistent.exporter.CaptureBudget.scaledTimeout(RAM_READ_TIMEOUT, image.peopleSlots())));
             String optionalDataWarnings = String.join(" | ", ram.warnings());
             if (optionalDataWarnings.length() > 1024) {
@@ -128,53 +131,10 @@ public class DatabaseLoadAllService {
             PlayerSnapshotValidator.validateClubs(ram.clubs().rows(), ram.players().rows().size());
             PlayerSnapshotValidator.validateCompetitions(
                     ram.competitions().rows(), ram.players().rows().size());
-            long persistenceStarted = System.nanoTime();
-            logAfterCommit(persistenceStarted);
-            long stepStarted = System.nanoTime();
-            reportPhase("Clearing local database");
-            databaseService.clearAllTables();
-            log.info("FM27 database clear completed in {} ms", elapsedMillis(stepStarted));
-            stepStarted = System.nanoTime();
-            reportPhase("Saving competitions");
-            Map<Long, Long> competitionIds = snapshotWriter.saveCompetitions(ram.competitions());
-            log.info("FM27 competition persistence completed in {} ms", elapsedMillis(stepStarted));
-            stepStarted = System.nanoTime();
-            reportPhase("Saving clubs");
-            Map<Long, Long> clubIds = snapshotWriter.saveClubs(ram.clubs(), competitionIds);
-            log.info("FM27 club persistence completed in {} ms", elapsedMillis(stepStarted));
-            stepStarted = System.nanoTime();
-            reportPhase("Saving fixtures");
-            snapshotWriter.saveFixtures(ram.fixtures(), clubIds);
-            log.info("FM27 fixture persistence completed in {} ms", elapsedMillis(stepStarted));
-            stepStarted = System.nanoTime();
-            reportPhase("Saving players");
-            snapshotWriter.savePlayers(ram.players(), clubIds);
-            log.info("FM27 player persistence completed in {} ms", elapsedMillis(stepStarted));
-            stepStarted = System.nanoTime();
-            reportPhase("Saving staff");
-            snapshotWriter.saveStaff(ram.staff(), clubIds);
-            log.info("FM27 staff persistence completed in {} ms", elapsedMillis(stepStarted));
-            long managerDetectionStarted = System.nanoTime();
-            reportPhase("Detecting managed club");
-            ManagedClubContextService.Selection detectedManagedClub;
-            try {
-                if (ram.fixtures().managedClubFailure() != null) {
-                    detectedManagedClub = ManagedClubContextService.Selection.single(managedClubContexts.unavailable(ram.fixtures().managedClubFailure()));
-                    log.warn("FM27 data loaded, but managed-club detection failed: {}", ram.fixtures().managedClubFailure());
-                } else {
-                    detectedManagedClub = managedClubContexts.detectManagers(resolvedPid, build, gamePluginBase);
-                }
-            } catch (IOException | RuntimeException exception) {
-                String message = exception.getMessage() == null || exception.getMessage().isBlank()
-                        ? "The managed club could not be detected from FM27 RAM"
-                        : exception.getMessage();
-                detectedManagedClub = ManagedClubContextService.Selection.single(managedClubContexts.unavailable(message));
-                log.warn("FM27 data loaded, but the current managed club could not be detected: {}", message);
-            }
-            log.info("FM27 managed-club finalization completed in {} ms", elapsedMillis(managerDetectionStarted));
-            publishManagedClubAfterCommit(detectedManagedClub);
-            stepStarted = System.nanoTime();
-            reportPhase("Saving snapshot");
+            // Finish metadata scans before writing. Each export can be reclaimed after its last write.
+            boolean staged = stream != null && stream.ready();
+            String gameDate = ram.players().gameDate();
+            String managerFailure = ram.fixtures().managedClubFailure();
             String snapshotId = UUID.randomUUID().toString();
             long playerCount = ram.players().rows().size();
             long staffCount = ram.staff().rows().size();
@@ -194,13 +154,13 @@ public class DatabaseLoadAllService {
                     new LoadMetadataEntity("contract_profile", ram.players().rows().stream()
                             .map(row -> row.get("_contract_profile")).filter(java.util.Objects::nonNull)
                             .map(String::valueOf).findFirst().orElse("NOT_CAPTURED")),
-                    new LoadMetadataEntity("contracts_count", String.valueOf(ram.players().rows().stream()
+                    new LoadMetadataEntity("contracts_count", String.valueOf(staged ? stream.playerCount() : ram.players().rows().stream()
                             .map(row -> row.get("_contracts")).filter(List.class::isInstance)
                             .map(List.class::cast).mapToLong(List::size).sum())),
-                    new LoadMetadataEntity("staff_contracts_count", String.valueOf(ram.staff().rows().stream()
+                    new LoadMetadataEntity("staff_contracts_count", String.valueOf(staged ? stream.staffCount() : ram.staff().rows().stream()
                             .map(row -> row.get("_contracts")).filter(List.class::isInstance)
                             .map(List.class::cast).mapToLong(List::size).sum())),
-                    new LoadMetadataEntity("future_contracts_count", String.valueOf(java.util.stream.Stream.concat(
+                    new LoadMetadataEntity("future_contracts_count", String.valueOf(staged ? stream.futureCount() : java.util.stream.Stream.concat(
                             ram.players().rows().stream(),ram.staff().rows().stream())
                             .map(row->row.get("_future_contracts")).filter(List.class::isInstance)
                             .map(List.class::cast).mapToLong(List::size).sum())),
@@ -241,6 +201,66 @@ public class DatabaseLoadAllService {
                     new LoadMetadataEntity("loaded_at", loadedAt),
                     new LoadMetadataEntity("clubs_loaded_at", loadedAt),
                     new LoadMetadataEntity("competitions_loaded_at", loadedAt)));
+            var competitionsExport = ram.competitions();
+            var clubsExport = ram.clubs();
+            var fixturesExport = ram.fixtures();
+            var playersExport = ram.players();
+            var staffExport = ram.staff();
+            long persistenceStarted = System.nanoTime();
+            logAfterCommit(persistenceStarted);
+            long stepStarted = System.nanoTime();
+            reportPhase("Clearing local database");
+            databaseService.clearAllTables();
+            log.info("FM27 database clear completed in {} ms", elapsedMillis(stepStarted));
+            stepStarted = System.nanoTime();
+            reportPhase("Saving competitions");
+            Map<Long, Long> competitionIds = snapshotWriter.saveCompetitions(competitionsExport);
+            log.info("FM27 competition persistence completed in {} ms", elapsedMillis(stepStarted));
+            stepStarted = System.nanoTime();
+            reportPhase("Saving clubs");
+            Map<Long, Long> clubIds = snapshotWriter.saveClubs(clubsExport, competitionIds);
+            log.info("FM27 club persistence completed in {} ms", elapsedMillis(stepStarted));
+            stepStarted = System.nanoTime();
+            reportPhase("Saving fixtures");
+            snapshotWriter.saveFixtures(fixturesExport, clubIds);
+            log.info("FM27 fixture persistence completed in {} ms", elapsedMillis(stepStarted));
+            stepStarted = System.nanoTime();
+            reportPhase("Saving players");
+            if (staged) snapshotWriter.savePlayers(playersExport, clubIds, true);
+            else snapshotWriter.savePlayers(playersExport, clubIds);
+            log.info("FM27 player persistence completed in {} ms", elapsedMillis(stepStarted));
+            stepStarted = System.nanoTime();
+            reportPhase("Saving staff");
+            if (staged) snapshotWriter.saveStaff(staffExport, clubIds, true);
+            else snapshotWriter.saveStaff(staffExport, clubIds);
+            log.info("FM27 staff persistence completed in {} ms", elapsedMillis(stepStarted));
+            if (staged) {
+                reportPhase("Saving contracts");
+                stepStarted = System.nanoTime();
+                snapshotWriter.publishContracts(stream.playerCount() + stream.staffCount() + stream.futureCount());
+                log.info("FM27 contract persistence completed in {} ms", elapsedMillis(stepStarted));
+            }
+            long managerDetectionStarted = System.nanoTime();
+            reportPhase("Detecting managed club");
+            ManagedClubContextService.Selection detectedManagedClub;
+            try {
+                if (managerFailure != null) {
+                    detectedManagedClub = ManagedClubContextService.Selection.single(managedClubContexts.unavailable(managerFailure));
+                    log.warn("FM27 data loaded, but managed-club detection failed: {}", managerFailure);
+                } else {
+                    detectedManagedClub = managedClubContexts.detectManagers(resolvedPid, build, gamePluginBase);
+                }
+            } catch (IOException | RuntimeException exception) {
+                String message = exception.getMessage() == null || exception.getMessage().isBlank()
+                        ? "The managed club could not be detected from FM27 RAM"
+                        : exception.getMessage();
+                detectedManagedClub = ManagedClubContextService.Selection.single(managedClubContexts.unavailable(message));
+                log.warn("FM27 data loaded, but the current managed club could not be detected: {}", message);
+            }
+            log.info("FM27 managed-club finalization completed in {} ms", elapsedMillis(managerDetectionStarted));
+            publishManagedClubAfterCommit(detectedManagedClub);
+            stepStarted = System.nanoTime();
+            reportPhase("Saving snapshot");
             if (detectedManagedClub.current().managerUniqueId() != null) {
                 snapshotMetadata.add(new LoadMetadataEntity(
                         "manager_unique_id", String.valueOf(detectedManagedClub.current().managerUniqueId())));
@@ -258,7 +278,7 @@ public class DatabaseLoadAllService {
                     elapsedMillis(persistenceStarted));
             return new LoadAllResult(
                     resolvedPid,
-                    ram.players().gameDate(),
+                    gameDate,
                     playerCount,
                     staffCount,
                     clubCount,
@@ -301,14 +321,16 @@ public class DatabaseLoadAllService {
                                 + "on this computer, then select Load data again."));
     }
 
-    private RamSnapshot readRamInParallel(int pid, int build, Long gamePluginBase, Duration timeout) throws IOException {
+    private RamSnapshot readRamInParallel(int pid, int build, Long gamePluginBase, ContractStream stream, Duration timeout) throws IOException {
         long started = System.nanoTime();
         long deadline = System.nanoTime() + timeout.toNanos();
         String gameDateBefore = liveGameDate(pid, build, gamePluginBase);
         ExecutorService executor = Executors.newFixedThreadPool(
                 4, Thread.ofPlatform().name("fm-ram-loader-", 0).factory());
         Future<PeopleExporter.ExportResult> peopleFuture = executor.submit(
-                () -> timedRamRead("people", () -> peopleExporter.exportAllPeople(pid, build, gamePluginBase)));
+                () -> timedRamRead("people", () -> stream == null
+                        ? peopleExporter.exportAllPeople(pid, build, gamePluginBase)
+                        : peopleExporter.exportForSnapshot(pid, build, gamePluginBase, stream)));
         Future<ClubExporter.ExportResult> clubFuture = executor.submit(
                 () -> timedRamRead("clubs", () -> clubs.exportAllClubs(pid, build, gamePluginBase)));
         Future<CompetitionExporter.ExportResult> competitionFuture = executor.submit(
@@ -318,6 +340,7 @@ public class DatabaseLoadAllService {
         List<Future<?>> futures = List.of(peopleFuture, clubFuture, competitionFuture, fixtureFuture);
         try {
             reportPhase("Reading players and staff");
+            if (stream != null) drainContracts(stream, peopleFuture, deadline);
             PeopleExporter.ExportResult people = await(peopleFuture, "people", deadline, timeout);
             reportPhase("Reading clubs");
             ClubExporter.ExportResult clubs = await(clubFuture, "clubs", deadline, timeout);
@@ -385,6 +408,22 @@ public class DatabaseLoadAllService {
             log.warn("FM27 {} RAM extraction failed after {} ms: {}",
                     dataType, elapsedMillis(started), exception.getMessage());
             throw exception;
+        }
+    }
+
+    private void drainContracts(ContractStream stream, Future<?> producer, long deadline) throws IOException {
+        long nextId = 1;
+        try {
+            while (!producer.isDone() || stream.hasBatches()) {
+                if (System.nanoTime() >= deadline) throw new IOException("Timed out staging FM27 contracts");
+                var batch = stream.poll();
+                if (batch == null) continue;
+                snapshotWriter.stageContracts(batch, nextId);
+                nextId += batch.size();
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted staging FM27 contracts", interrupted);
         }
     }
 
