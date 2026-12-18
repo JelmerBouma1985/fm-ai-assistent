@@ -1401,6 +1401,9 @@ public class FmAiAssistentTools {
     }
 
     private static boolean inRange(Integer value, Integer min, Integer max) {
+        if (min == null && max == null) {
+            return true;              // no filter requested: null value must not disqualify
+        }
         return value != null && (min == null || value >= min) && (max == null || value <= max);
     }
 
